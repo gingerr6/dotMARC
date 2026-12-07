@@ -252,6 +252,10 @@ builder.Services.AddScoped<DotMarc.Psa.PsaDirectory>();
 // polled reports.
 builder.Services.AddHostedService<PinnedDomainHealthMonitor>();
 builder.Services.AddHostedService<DotMarc.Audit.AuditRetentionService>();
+// The daily automatic sender review, and Run now on its page. Singleton: it holds nothing between runs and takes its
+// own database contexts.
+builder.Services.AddSingleton<DotMarc.Senders.SenderAutoReviewer>();
+builder.Services.AddHostedService<DotMarc.Senders.SenderAutoReviewScheduler>();
 builder.Services.AddScoped<DotMarc.Setup.DomainRechecker>();
 builder.Services.AddSingleton<DotMarc.Backups.IBackupStoreFactory, DotMarc.Backups.S3BackupStoreFactory>();
 // The public demo mustn't send its database anywhere, so backups are off there.

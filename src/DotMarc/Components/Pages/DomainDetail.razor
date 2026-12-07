@@ -736,7 +736,7 @@ else
                 <HeaderContent>
                     <tr>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.HostName ?? s.SourceIp)"><Hint Text="The server that sent mail as this domain: its name where it has one, otherwise its IP address, then who the address is registered to and its country. Recognised services such as Microsoft 365 are named.">Source</Hint></MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => ApprovalLabel(s))"><Hint Text="Approved: the domain's own mail. Not ours: spoofing, or forwarding you've checked. Forwarder: a known forwarding service, nothing to do. Likely spoof: a small unrecognised source that failed both checks and looks like a home connection or has no name; it doesn't count as waiting for review. Unreviewed: nobody has looked yet. A decision you save replaces the others.">Approval</Hint></MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => ApprovalLabel(s))"><Hint Text="Approved: the domain's own mail. Not ours: spoofing. Forwarder: the domain's own mail passed on by a forward, alias or mailing list, nothing to do. 'auto' means the daily automatic sender review decided it, not a person; the tooltip says why. Likely spoof: a small unrecognised source that failed both checks and looks like a home connection or has no name; it doesn't count as waiting for review. Unreviewed: nobody has looked yet. A decision you save replaces the others.">Approval</Hint></MudTableSortLabel></MudTh>
                         <MudTh Style="text-align:right"><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.Volume)"><Hint Text="Messages from this source in the last 30 days, as receivers reported them.">Volume</Hint></MudTableSortLabel></MudTh>
                         <MudTh><Hint Text="Messages a day from this source over the last 7 days.">7d trend</Hint></MudTh>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.FirstSeenUtc ?? DateTimeOffset.MinValue)"><Hint Text="When this source first appeared in a report for this domain.">First seen</Hint></MudTableSortLabel></MudTh>
@@ -755,6 +755,7 @@ else
                                 <MudSelectItem T="string" Value="@UnreviewedFilter">Unreviewed</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.ForwarderLabel">Forwarder</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.LikelySpoofLabel">Likely spoof</MudSelectItem>
+                                <MudSelectItem T="string" Value="@AutomaticFilter">Decided automatically</MudSelectItem>
                             </MudSelect>
                         </MudTh>
                         <MudTh><MudNumericField T="int?" @bind-Value="_sourceMinVolumeFilter" Placeholder="Min" Margin="Margin.Dense" Min="0" /></MudTh>
@@ -831,7 +832,7 @@ else
                         <div class="d-flex align-center text-nowrap" style="gap:2px;">
                             <MudTooltip Text="@ApprovalTooltip(context)" Arrow="true">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
-                                         Color="@(status switch { SenderApprovalStatus.Approved => Color.Success, SenderApprovalStatus.NotOurs => Color.Error, _ => identity.IsForwarder ? Color.Info : identity.IsLikelySpoof ? Color.Warning : Color.Default })">@ApprovalLabel(context)</MudChip>
+                                         Color="@(status switch { SenderApprovalStatus.Approved => Color.Success, SenderApprovalStatus.NotOurs => Color.Error, SenderApprovalStatus.Forwarder => Color.Info, _ => identity.IsForwarder ? Color.Info : identity.IsLikelySpoof ? Color.Warning : Color.Default })">@ApprovalLabel(context)</MudChip>
                             </MudTooltip>
                             @if (SourceSuggestionSettings.ShowSuggest(_aiConfigured, _maySuggest))
                             {
@@ -841,6 +842,7 @@ else
                             <AuthorizeView Policy="DomainsEdit" Context="senderAuthState">
                                 <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true" AriaLabel="@($"Review {identity.Label}")">
                                     <MudMenuItem OnClick="@(() => ReviewSenderAsync(identity, SenderApprovalStatus.Approved))">Approve @(identity.IsService ? $"all {identity.Label}" : "this IP")</MudMenuItem>
+                                    <MudMenuItem OnClick="@(() => ReviewSenderAsync(identity, SenderApprovalStatus.Forwarder))">Forwarder</MudMenuItem>
                                     <MudMenuItem OnClick="@(() => ReviewSenderAsync(identity, SenderApprovalStatus.NotOurs))">Not ours</MudMenuItem>
                                     @if (status is not null)
                                     {
@@ -958,6 +960,9 @@ else
     private string? _sourceDispositionFilter;
     private string? _sourceReasonFilter;
     private string? _sourceApprovalFilter;
+
+    // The Approval filter's choice for decisions the automatic sender review made, so they can be checked together.
+    private const string AutomaticFilter = "Decided automatically";
     private const string UnreviewedFilter = "Unreviewed";
     private Dictionary<string, SenderApproval> _senderApprovals = [];
     private bool _showSourceFilters;
@@ -1074,7 +1079,9 @@ else
         {
             return false;
         }
-        if (_sourceApprovalFilter is not null && ApprovalLabel(source) != _sourceApprovalFilter)
+        if (_sourceApprovalFilter == AutomaticFilter
+                ? !(_senderApprovals.TryGetValue(source.Identity.Key, out var decision) && decision.IsAutomatic)
+                : _sourceApprovalFilter is not null && SourceReview.Label(source.Identity, ApprovalStatus(source)) != _sourceApprovalFilter)
         {
             return false;
         }
@@ -1374,14 +1381,19 @@ else
     private SenderApprovalStatus? ApprovalStatus(SenderIdentity identity) =>
         _senderApprovals.TryGetValue(identity.Key, out var approval) ? approval.Status : null;
 
-    private string ApprovalLabel(SourceRow source) => SourceReview.Label(source.Identity, ApprovalStatus(source));
+    // "Approved · auto" when the automatic sender review decided it, so it's clear no person has looked yet.
+    private string ApprovalLabel(SourceRow source) =>
+        SourceReview.Label(source.Identity, ApprovalStatus(source))
+        + (_senderApprovals.TryGetValue(source.Identity.Key, out var approval) && approval.IsAutomatic ? " · auto" : "");
 
     private string ApprovalTooltip(SourceRow source)
     {
         var identity = source.Identity;
         var scope = identity.IsService ? $"Covers every {identity.Label} server sending this domain's mail." : "Covers this IP only.";
         return _senderApprovals.TryGetValue(identity.Key, out var approval)
-            ? $"{SenderApprovalService.Describe(approval.Status)} by {approval.DecidedBy} on {DotMarc.Reporting.UkTime.Date(approval.DecidedUtc)}. {scope}"
+            ? approval.IsAutomatic
+                ? $"{SenderApprovalService.Describe(approval.Status)} automatically on {DotMarc.Reporting.UkTime.Date(approval.DecidedUtc)}: {approval.Reason} Change or clear it from the menu if that's wrong. {scope}"
+                : $"{SenderApprovalService.Describe(approval.Status)} by {approval.DecidedBy} on {DotMarc.Reporting.UkTime.Date(approval.DecidedUtc)}. {scope}"
             : identity.SpoofReason is { } spoof
                 ? $"{spoof} {scope}"
             : identity.ForwardingReason is { } detected

@@ -62,6 +62,27 @@
             results. Suggest fix sends one alert as the Alerts page shows it, and the latest DNS check results dotMARC
             holds for its domain. Neither sends message content.
         </MudText>
+        <MudDivider Class="my-4" />
+        <MudText Typo="Typo.h6">Automatic sender review</MudText>
+        <MudText Typo="Typo.body2" Class="mb-2">
+            Once a day, after the overnight reports, dotMARC goes through every monitored domain's Unreviewed senders. It approves
+            a recognised service whose mail passes DKIM signed as the domain, and leaves anything it isn't sure of, or that may
+            be spoofing, Unreviewed for you. It never marks a sender Not ours and never changes a decision someone already made.
+            Its decisions show as "auto" on the Sources tab, with the reason.
+        </MudText>
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <FieldWithHelp Topic="Automatic sender review" Help="Off means the daily review doesn't run. Run now on the review page still works, so you can try it.">
+                    <MudSwitch T="bool" Label="Review Unreviewed senders every day" @bind-Value="_settings.AutoReviewEnabled" Disabled="_isDemo" Color="Color.Primary" />
+                </FieldWithHelp>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <FieldWithHelp Topic="Practice mode" Help="While on, the review saves nothing: it only records what it would have decided, on the review page, so you can check its choices first.">
+                    <MudSwitch T="bool" Label="Practice mode: record, don't decide" @bind-Value="_settings.AutoReviewPracticeMode" Disabled="_isDemo" Color="Color.Primary" />
+                </FieldWithHelp>
+            </MudItem>
+        </MudGrid>
+        <MudLink Href="/senders/review" Class="d-block mt-2">See what the review did, or run it now</MudLink>
         <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" Disabled="_isDemo || _busy" OnClick="SaveAsync">Save</MudButton>
     </MudPaper>
 }

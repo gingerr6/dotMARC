@@ -258,7 +258,8 @@ public sealed class AlertingService : IAlertingService
                 var forwarding = ForwardingDetector.Detect(recordsByIp[ip].Sum(record => record.MessageCount), recordsByIp[ip].Select(ForwardingEvidence.From));
                 var identity = SenderIdentity.For(ip, hostName, owner?.Organization, forwarding);
                 var decided = decisions.TryGetValue(identity.Key, out var status);
-                if ((decided && status == SenderApprovalStatus.Approved) || (!decided && identity.IsForwarder))
+                // A sender decided to be a forwarder is passing on the domain's own mail, the same as a detected one.
+                if ((decided && status is SenderApprovalStatus.Approved or SenderApprovalStatus.Forwarder) || (!decided && identity.IsForwarder))
                 {
                     continue;
                 }

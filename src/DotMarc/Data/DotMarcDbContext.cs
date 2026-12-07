@@ -40,6 +40,8 @@ public sealed class DotMarcDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<DomainAlertState> DomainAlertStates => Set<DomainAlertState>();
     public DbSet<DomainDkimRecord> DomainDkimRecords => Set<DomainDkimRecord>();
     public DbSet<SenderApproval> SenderApprovals => Set<SenderApproval>();
+    public DbSet<DotMarc.Senders.SenderReviewRun> SenderReviewRuns => Set<DotMarc.Senders.SenderReviewRun>();
+    public DbSet<DotMarc.Senders.SenderReviewItem> SenderReviewItems => Set<DotMarc.Senders.SenderReviewItem>();
     public DbSet<LookalikeDomain> LookalikeDomains => Set<LookalikeDomain>();
     public DbSet<DotMarc.Backups.BackupSettings> BackupSettings => Set<DotMarc.Backups.BackupSettings>();
     public DbSet<DotMarc.Updates.ServerUpdater> ServerUpdaters => Set<DotMarc.Updates.ServerUpdater>();
@@ -389,11 +391,30 @@ public sealed class DotMarcDbContext : DbContext, IDataProtectionKeyContext
             entity.HasOne<Domain>().WithMany().HasForeignKey(lookalike => lookalike.DomainId).OnDelete(DeleteBehavior.Cascade);
         });
 
+        modelBuilder.Entity<DotMarc.Senders.SenderReviewRun>(entity =>
+        {
+            entity.Property(run => run.StartedBy).HasMaxLength(320);
+            entity.Property(run => run.Error).HasMaxLength(1000);
+            entity.HasIndex(run => run.StartedUtc);
+            entity.HasMany(run => run.Items).WithOne().HasForeignKey(item => item.SenderReviewRunId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<DotMarc.Senders.SenderReviewItem>(entity =>
+        {
+            entity.Property(item => item.DomainName).HasMaxLength(253);
+            entity.Property(item => item.SenderKey).HasMaxLength(64);
+            entity.Property(item => item.SenderLabel).HasMaxLength(320);
+            entity.Property(item => item.Outcome).HasConversion<string>().HasMaxLength(20);
+            entity.Property(item => item.DecidedBy).HasMaxLength(20);
+            entity.Property(item => item.Reason).HasMaxLength(1000);
+            entity.HasIndex(item => new { item.DomainId, item.SenderKey });
+        });
+
         modelBuilder.Entity<SenderApproval>(entity =>
         {
             entity.Property(approval => approval.SenderKey).HasMaxLength(64);
             entity.Property(approval => approval.Status).HasConversion<string>().HasMaxLength(20);
             entity.Property(approval => approval.DecidedBy).HasMaxLength(320);
+            entity.Property(approval => approval.Reason).HasMaxLength(1000);
             entity.HasIndex(approval => new { approval.DomainId, approval.SenderKey }).IsUnique();
             entity.HasOne<Domain>().WithMany(domain => domain.SenderApprovals).HasForeignKey(approval => approval.DomainId).OnDelete(DeleteBehavior.Cascade);
         });

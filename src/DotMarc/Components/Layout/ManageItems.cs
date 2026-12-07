@@ -15,6 +15,7 @@ public static class ManageItems
         new("Domains", "/domains", Icons.Material.Filled.Language, "Domains", "Add, import, remove and order the domains dotMARC monitors.", "DomainsWrite"),
         new("Domains", "/groups", Icons.Material.Filled.GroupWork, "Groups", "Clients and tags: set up new clients, their DNS checklist, portal users and PSA companies.", "GroupsOrTagsWrite"),
         new("Domains", "/enforcement", Icons.Material.Filled.Shield, "Enforcement", "Which domains are ready to move from p=none to quarantine and reject.", "DomainsView"),
+        new("Domains", "/senders/review", Icons.Material.Filled.FactCheck, "Sender review", "The daily automatic review of Unreviewed senders: what it approved, and what's left for you.", "ServerManage"),
         new("Domains", "/client-reports", Icons.Material.Filled.Assessment, "Client reports", "Schedule, send and download each client's email security report.", "ReportsManage"),
         new("Connections", "/dns-push/settings", Icons.Material.Filled.CloudSync, "DNS push", "Connect Cloudflare, Azure DNS and Google Cloud DNS so records can be pushed.", "DnsPushManage"),
         new("Connections", "/alerts/settings", Icons.Material.Filled.NotificationsActive, "Alerts", "Which alerts are raised, and where they go: email, Teams, Slack.", "UnlimitedAlertsManage"),
