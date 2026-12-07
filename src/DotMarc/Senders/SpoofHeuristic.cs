@@ -10,8 +10,10 @@ namespace DotMarc.Senders;
 /// already recorded that this address is listed.</summary>
 public sealed record SpoofEvidence(string Ip, int Volume, bool AnyAlignedPass, string? HostName, bool HostNameResolved, bool ListedOnBlocklist);
 
-/// <summary>The heuristic's answer. Reason is a sentence for the tooltip; null when the source is not flagged.</summary>
-public sealed record SpoofAssessment(bool IsLikelySpoof, string? Reason)
+/// <summary>The heuristic's answer. Reason is a sentence for the tooltip; null when the source is not flagged.
+/// IsNoise is the weaker level: a small source failing both checks that doesn't otherwise look forged (it has a
+/// real-looking name). It is set aside too, but labelled as noise rather than spoofing.</summary>
+public sealed record SpoofAssessment(bool IsLikelySpoof, string? Reason, bool IsNoise = false)
 {
     public static SpoofAssessment No { get; } = new(false, null);
 }
@@ -46,18 +48,22 @@ public static class SpoofHeuristic
 
         var noName = evidence.HostNameResolved && string.IsNullOrWhiteSpace(evidence.HostName);
         var dynamic = !string.IsNullOrWhiteSpace(evidence.HostName) && LooksDynamicOrResidential(evidence.HostName, evidence.Ip);
-        if (!noName && !dynamic && !evidence.ListedOnBlocklist)
-        {
-            return SpoofAssessment.No;
-        }
-
-        // A blocklist hit on its own is not enough. The check this app stores is of the domain's own servers (its SPF
-        // addresses, approved senders and mail exchangers). Hiding one of those because it was listed would hide the
-        // domain's own mail. The listing is mentioned only when the address already looks unprovisioned.
+        var messages = evidence.Volume == 1 ? "1 message" : $"{evidence.Volume} messages";
         if (!noName && !dynamic)
         {
-            return SpoofAssessment.No;
+            // Small and failing both checks, but from a named server: it may be a sender nobody set up yet, so it isn't
+            // called spoofing. It still needs no action while DMARC is refusing or junking it, and reviewing hundreds of
+            // these by hand isn't workable, so it is set aside as noise. It comes back the moment any of its mail passes
+            // SPF or DKIM for the domain, or it grows past MaxVolume.
+            return new SpoofAssessment(false,
+                $"Spoofing noise: it isn't a recognised sender, none of its mail passed SPF or DKIM for the domain, and there's very little of it ({messages}). " +
+                $"No action is needed while DMARC handles it; it comes back for review if any of its mail starts passing or it sends more than {MaxVolume}. " +
+                "Approving it or marking it not ours replaces this.",
+                IsNoise: true);
         }
+
+        // A blocklist hit only adds to an address that already looks unprovisioned: the check this app stores is of the
+        // domain's own servers, so a listing alone never makes a source "likely spoofing".
 
         var signals = new List<string>();
         if (noName)
@@ -74,9 +80,8 @@ public static class SpoofHeuristic
             signals.Add("a blocklist dotMARC already checked lists this address");
         }
 
-        var volume = evidence.Volume == 1 ? "1 message" : $"{evidence.Volume} messages";
         return new SpoofAssessment(true,
-            $"Likely spoofing: it isn't a recognised sender, both SPF and DKIM failed, and there's very little of it ({volume}). Also, {string.Join(", and ", signals)}. Approving it or marking it not ours replaces this.");
+            $"Likely spoofing: it isn't a recognised sender, both SPF and DKIM failed, and there's very little of it ({messages}). Also, {string.Join(", and ", signals)}. Approving it or marking it not ours replaces this.");
     }
 
     /// <summary>True when the blocklist detail text names this IP as its own token, not as part of a longer address.</summary>

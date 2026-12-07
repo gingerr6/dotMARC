@@ -24,6 +24,7 @@ public static class SourceSuggestionSettingsService
             .Field("Model", saved.Model, updated.Model)
             .Field("Automatic sender review", saved.AutoReviewEnabled, updated.AutoReviewEnabled)
             .Field("Practice mode", saved.AutoReviewPracticeMode, updated.AutoReviewPracticeMode)
+            .Field("AI questions per run", saved.AutoReviewMaxAiQuestions, updated.AutoReviewMaxAiQuestions)
             .Secret("API key", hasNewKey);
         if (!changes.Any)
         {
@@ -36,6 +37,7 @@ public static class SourceSuggestionSettingsService
         existing.Model = updated.Model;
         existing.AutoReviewEnabled = updated.AutoReviewEnabled;
         existing.AutoReviewPracticeMode = updated.AutoReviewPracticeMode;
+        existing.AutoReviewMaxAiQuestions = updated.AutoReviewMaxAiQuestions;
         if (hasNewKey)
         {
             await secretStore.SetSecretAsync(SourceSuggestionSettings.ApiKeySecretKey, newApiKey!, cancellationToken).ConfigureAwait(false);
@@ -54,6 +56,11 @@ public static class SourceSuggestionSettingsService
 
     private static void Validate(SourceSuggestionSettings settings, bool willHaveKey)
     {
+        if (settings.AutoReviewMaxAiQuestions is < 0 or > SourceSuggestionSettings.MaxAiQuestionsLimit)
+        {
+            throw new ArgumentException($"AI questions per run must be between 0 and {SourceSuggestionSettings.MaxAiQuestionsLimit}.", nameof(settings));
+        }
+
         if (settings.Endpoint is { Length: > 300 })
         {
             throw new ArgumentException("Endpoint can be at most 300 characters.", nameof(settings));

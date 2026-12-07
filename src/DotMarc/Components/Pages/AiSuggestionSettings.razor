@@ -70,8 +70,8 @@
             the rest, and acts only on a high-confidence answer: approving a legitimate service whose mail passes DMARC, or
             marking a forwarder. Anything it isn't sure of, or that may be spoofing, stays Unreviewed for you, and raises a
             Senders need review alert. It never marks a sender Not ours and never changes a decision someone already made. Its
-            decisions show as "auto" on the Sources tab, with the reason. It sends the same facts as Suggest, at most 100
-            questions a day, and doesn't ask about the same sender again for a week.
+            decisions show as "auto" on the Sources tab, with the reason. It sends the same facts as Suggest, and doesn't ask
+            about the same sender again for a week, so after the first run it asks only about new senders.
         </MudText>
         <MudGrid>
             <MudItem xs="12" md="6">
@@ -82,6 +82,11 @@
             <MudItem xs="12" md="6">
                 <FieldWithHelp Topic="Practice mode" Help="While on, the review saves nothing: it only records what it would have decided, on the review page, so you can check its choices first.">
                     <MudSwitch T="bool" Label="Practice mode: record, don't decide" @bind-Value="_settings.AutoReviewPracticeMode" Disabled="_isDemo" Color="Color.Primary" />
+                </FieldWithHelp>
+            </MudItem>
+            <MudItem xs="12" md="6">
+                <FieldWithHelp Topic="AI questions per run" Help="The most senders a run asks the model about. Each answer is reused for a week, so this mostly matters on the first run. Senders over the limit are left for you and asked about on the next run. 0 turns the AI step off.">
+                    <MudNumericField T="int" Label="AI questions per run" @bind-Value="_settings.AutoReviewMaxAiQuestions" Min="0" Max="@SourceSuggestionSettings.MaxAiQuestionsLimit" Disabled="_isDemo" Variant="Variant.Outlined" />
                 </FieldWithHelp>
             </MudItem>
         </MudGrid>

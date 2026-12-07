@@ -193,7 +193,56 @@ public sealed class SenderAutoReviewerTests : IAsyncLifetime
         Assert.Empty(ai.Asked);
     }
 
-    private async Task<int> SeedAsync(bool monitored = true)
+    [Fact]
+    public async Task SpoofingNoise_IsSetAside_WithoutAskingTheAiOrSavingADecision()
+    {
+        var domainId = await SeedAsync(extra: [("198.51.100.20", "mail.example.net", 5, AuthResult.Fail, AuthResult.Fail)]);
+        await ConnectAiAsync();
+        await SetPracticeModeAsync(false);
+        var ai = new StubReviewClient(new SenderReviewAiResult(SourceSuggestionVerdict.LegitimateService, SenderReviewConfidence.High, "x", null));
+
+        var run = await AiReviewer(ai).RunAsync("tester");
+
+        Assert.Equal(1, run!.SpoofingNoise);
+        Assert.DoesNotContain("198.51.100.20", ai.Asked);
+        await using var context = CreateContext();
+        var item = await context.SenderReviewItems.SingleAsync(saved => saved.SenderReviewRunId == run.Id && saved.SenderKey == "ip:198.51.100.20");
+        Assert.Equal(SenderReviewOutcome.SpoofingNoise, item.Outcome);
+        Assert.False(await context.SenderApprovals.AnyAsync(saved => saved.DomainId == domainId && saved.SenderKey == "ip:198.51.100.20"));
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(0, 0)]
+    public async Task TheAiLimit_IsTheSetting_AndZeroTurnsTheAiStepOff(int limit, int asked)
+    {
+        await SeedAsync(extra: [("203.0.113.10", "mail2.contoso.com", 30, AuthResult.Pass, AuthResult.Pass)]);
+        await ConnectAiAsync();
+        await using (var context = CreateContext())
+        {
+            (await context.SourceSuggestionSettings.SingleAsync()).AutoReviewMaxAiQuestions = limit;
+            await context.SaveChangesAsync();
+        }
+
+        var ai = new StubReviewClient(new SenderReviewAiResult(SourceSuggestionVerdict.Unknown, SenderReviewConfidence.Low, "Can't tell.", null));
+        var run = await AiReviewer(ai).RunAsync("tester");
+
+        Assert.Equal(asked, ai.Asked.Count);
+        Assert.Equal(2, run!.LeftForReview);
+        await using var read = CreateContext();
+        var reasons = await read.SenderReviewItems.Where(item => item.SenderReviewRunId == run.Id && item.Outcome == SenderReviewOutcome.LeftForReview)
+            .Select(item => item.Reason).ToListAsync();
+        if (limit == 1)
+        {
+            Assert.Contains(reasons, reason => reason.Contains("limit of 1 questions"));
+        }
+        else
+        {
+            Assert.DoesNotContain(reasons, reason => reason.Contains("The AI"));
+        }
+    }
+
+    private async Task<int> SeedAsync(bool monitored = true, (string Ip, string Host, int Count, AuthResult Dkim, AuthResult Spf)[]? extra = null)
     {
         await using var context = CreateContext();
         var now = DateTimeOffset.UtcNow;
@@ -206,8 +255,14 @@ public sealed class SenderAutoReviewerTests : IAsyncLifetime
             [
                 Record("205.201.128.1", 120, AuthResult.Pass, AuthResult.Fail),
                 Record("203.0.113.9", 40, AuthResult.Pass, AuthResult.Pass),
+                .. (extra ?? []).Select(sender => Record(sender.Ip, sender.Count, sender.Dkim, sender.Spf)),
             ],
         });
+        foreach (var sender in extra ?? [])
+        {
+            context.IpHostNames.Add(new IpHostName { Ip = sender.Ip, HostName = sender.Host, LookedUpUtc = now });
+        }
+
         context.Domains.Add(domain);
         context.IpHostNames.Add(new IpHostName { Ip = "205.201.128.1", HostName = "mail1.mcsv.net", LookedUpUtc = now });
         context.IpHostNames.Add(new IpHostName { Ip = "203.0.113.9", HostName = "mail.contoso.com", LookedUpUtc = now });

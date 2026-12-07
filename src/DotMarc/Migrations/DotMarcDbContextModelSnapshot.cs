@@ -2414,6 +2414,9 @@ namespace DotMarc.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<int>("DmarcPassVolume")
+                        .HasColumnType("integer");
+
                     b.Property<int>("DomainId")
                         .HasColumnType("integer");
 
@@ -2487,6 +2490,9 @@ namespace DotMarc.Migrations
                     b.Property<bool>("PracticeMode")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("SpoofingNoise")
+                        .HasColumnType("integer");
+
                     b.Property<string>("StartedBy")
                         .IsRequired()
                         .HasMaxLength(320)
@@ -2516,6 +2522,9 @@ namespace DotMarc.Migrations
                     b.Property<bool>("AutoReviewEnabled")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("AutoReviewMaxAiQuestions")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("AutoReviewPracticeMode")
                         .HasColumnType("boolean");
 
@@ -2540,6 +2549,7 @@ namespace DotMarc.Migrations
                             Id = 1,
                             ApiKeyConfigured = false,
                             AutoReviewEnabled = false,
+                            AutoReviewMaxAiQuestions = 1000,
                             AutoReviewPracticeMode = true,
                             Enabled = false
                         });

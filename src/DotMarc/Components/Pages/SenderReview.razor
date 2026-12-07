@@ -65,43 +65,77 @@ else
         {
             <MudText Typo="Typo.body1" Class="mb-2">
                 @(selected.PracticeMode ? "Would have approved" : "Approved") <b>@selected.Approved</b>,
-                @(selected.PracticeMode ? "would have marked" : "marked") <b>@selected.Forwarders</b> as forwarders, and left <b>@selected.LeftForReview</b> for you,
-                across @selected.DomainsChecked domains.
+                @(selected.PracticeMode ? "would have marked" : "marked") <b>@selected.Forwarders</b> as forwarders, set aside <b>@selected.SpoofingNoise</b> as spoofing noise,
+                and left <b>@selected.LeftForReview</b> for you, across @selected.DomainsChecked domains.
+                @if (PassingLeft > 0)
+                {
+                    <span>Of those, <b>@PassingLeft</b> @(PassingLeft == 1 ? "is" : "are") passing DMARC, so they come first.</span>
+                }
             </MudText>
             @if (selected.Error is { } error)
             {
                 <MudAlert Severity="Severity.Warning" Class="mb-2">@error</MudAlert>
             }
 
-            <MudTable Items="_items" Dense="true" Hover="true" T="SenderReviewItem" Filter="ItemMatches" Class="dotmarc-compact-table">
+            @* "For you" is grouped by domain, busiest-passing domains first, and within a domain the senders passing DMARC come
+               first: they're delivering mail as the domain now, so they're the ones worth a look. *@
+            <MudTable Items="_items" Dense="true" Hover="true" T="SenderReviewItem" Filter="ItemMatches" Class="dotmarc-compact-table"
+                      GroupBy="@(Grouped ? _byDomain : null)" GroupHeaderStyle="background-color:var(--mud-palette-background-gray)">
                 <ToolBarContent>
                     <MudChipSet T="string" @bind-SelectedValue="_outcomeFilter" SelectionMode="SelectionMode.SingleSelection" CheckMark="true" Size="Size.Small">
                         <MudChip T="string" Value="@LeftFilter" Color="Color.Warning">For you (@_items.Count(item => item.Outcome == SenderReviewOutcome.LeftForReview))</MudChip>
                         <MudChip T="string" Value="@nameof(SenderReviewOutcome.Approved)" Color="Color.Success">Approved (@selected.Approved)</MudChip>
                         <MudChip T="string" Value="@nameof(SenderReviewOutcome.Forwarder)" Color="Color.Info">Forwarders (@selected.Forwarders)</MudChip>
+                        <MudChip T="string" Value="@nameof(SenderReviewOutcome.SpoofingNoise)" Color="Color.Default">Spoofing noise (@selected.SpoofingNoise)</MudChip>
                     </MudChipSet>
                     <MudSpacer />
                     <MudTextField T="string" @bind-Value="_search" Placeholder="Domain or sender" Immediate="true" Adornment="Adornment.Start"
                                   AdornmentIcon="@Icons.Material.Filled.Search" Margin="Margin.Dense" Style="max-width:260px" />
                 </ToolBarContent>
                 <HeaderContent>
-                    <MudTh>Domain</MudTh>
+                    @if (!Grouped)
+                    {
+                        <MudTh>Domain</MudTh>
+                    }
                     <MudTh>Sender</MudTh>
+                    <MudTh>DMARC</MudTh>
                     <MudTh Style="text-align:right">Messages (30d)</MudTh>
                     <MudTh>Outcome</MudTh>
                     <MudTh>Why</MudTh>
                 </HeaderContent>
                 <RowTemplate>
-                    <MudTd><MudLink Href="@($"/domains/{Uri.EscapeDataString(context.DomainName)}/sources")">@context.DomainName</MudLink></MudTd>
+                    @if (!Grouped)
+                    {
+                        <MudTd><MudLink Href="@($"/domains/{Uri.EscapeDataString(context.DomainName)}/sources")">@context.DomainName</MudLink></MudTd>
+                    }
                     <MudTd>@context.SenderLabel</MudTd>
+                    <MudTd Class="text-nowrap">
+                        @if (context.DmarcPassVolume > 0)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined" Class="ma-0" title="Some of its mail passes DMARC as the domain, so it's being delivered">
+                                Passing @(context.Volume == 0 ? 0 : 100 * context.DmarcPassVolume / context.Volume)%
+                            </MudChip>
+                        }
+                        else
+                        {
+                            <span class="mud-text-secondary">Failing</span>
+                        }
+                    </MudTd>
                     <MudTd Style="text-align:right">@context.Volume.ToString("N0")</MudTd>
                     <MudTd Class="text-nowrap">
                         <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0"
-                                 Color="@(context.Outcome switch { SenderReviewOutcome.Approved => Color.Success, SenderReviewOutcome.Forwarder => Color.Info, _ => Color.Warning })">@OutcomeLabel(context.Outcome)</MudChip>
+                                 Color="@(context.Outcome switch { SenderReviewOutcome.Approved => Color.Success, SenderReviewOutcome.Forwarder => Color.Info, SenderReviewOutcome.SpoofingNoise => Color.Default, _ => Color.Warning })">@OutcomeLabel(context.Outcome)</MudChip>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">by @context.DecidedBy.ToLowerInvariant()</MudText>
                     </MudTd>
-                    <MudTd Style="min-width:320px">@context.Reason</MudTd>
+                    <MudTd Style="overflow-wrap:anywhere">@context.Reason</MudTd>
                 </RowTemplate>
+                <GroupHeaderTemplate>
+                    @{ var passing = context.Items.Count(item => item.DmarcPassVolume > 0); }
+                    <MudTh colspan="5">
+                        <MudLink Href="@($"/domains/{Uri.EscapeDataString((string)context.Key!)}/sources")" Typo="Typo.subtitle2">@context.Key</MudLink>
+                        <span class="mud-text-secondary ml-2">@context.Items.Count() for you@(passing > 0 ? $", {passing} passing DMARC" : "")</span>
+                    </MudTh>
+                </GroupHeaderTemplate>
                 <NoRecordsContent>
                     <MudText Typo="Typo.body2">Nothing here for this run.</MudText>
                 </NoRecordsContent>
@@ -139,10 +173,13 @@ else
         _selectedRunId = runId;
         _selected = _runs.FirstOrDefault(run => run.Id == runId);
         await using var db = await DbFactory.CreateDbContextAsync();
-        _items = _selected is null
+        var items = _selected is null
             ? []
-            : await db.SenderReviewItems.AsNoTracking().Where(item => item.SenderReviewRunId == runId)
-                .OrderBy(item => item.DomainName).ThenByDescending(item => item.Volume).ToListAsync();
+            : await db.SenderReviewItems.AsNoTracking().Where(item => item.SenderReviewRunId == runId).ToListAsync();
+        _items = SenderReviewItems.Prioritise(items);
+        // Open on the list that has something in it: "For you" first, otherwise what the review did decide.
+        _outcomeFilter = new[] { LeftFilter, nameof(SenderReviewOutcome.Approved), nameof(SenderReviewOutcome.Forwarder), nameof(SenderReviewOutcome.SpoofingNoise) }
+            .FirstOrDefault(outcome => _items.Any(item => item.Outcome.ToString() == outcome)) ?? LeftFilter;
     }
 
     private async Task RunNowAsync()
@@ -170,6 +207,12 @@ else
         }
     }
 
+    private bool Grouped => _outcomeFilter == LeftFilter;
+
+    private int PassingLeft => _items.Count(item => item.Outcome == SenderReviewOutcome.LeftForReview && item.DmarcPassVolume > 0);
+
+    private readonly TableGroupDefinition<SenderReviewItem> _byDomain = new() { Selector = item => item.DomainName, Indentation = false };
+
     private bool ItemMatches(SenderReviewItem item) =>
         (_outcomeFilter is null || item.Outcome.ToString() == _outcomeFilter)
         && (string.IsNullOrWhiteSpace(_search)
@@ -180,6 +223,7 @@ else
     {
         SenderReviewOutcome.Approved => "Approved",
         SenderReviewOutcome.Forwarder => "Forwarder",
+        SenderReviewOutcome.SpoofingNoise => "Spoofing noise",
         _ => "Left for you",
     };
 
