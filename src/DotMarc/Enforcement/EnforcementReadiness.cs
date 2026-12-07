@@ -104,8 +104,13 @@ public static class EnforcementReadiness
 
             bool Matters(SenderVolume sender) => sender.Volume >= MinVolumeToMatter || (volume > 0 && (double)sender.Volume / volume >= MinShareToMatter);
 
-            var unreviewed = senders.Where(sender => SourceReview.CountsAsUnreviewed(sender.Identity,
-                approvals.TryGetValue(sender.Identity.Key, out var status) ? status : null) && Matters(sender)).OrderByDescending(sender => sender.Volume).ToList();
+            // Spoofing noise is set aside everywhere else, but before a stricter policy it still needs a look when it's a
+            // real share of the domain's mail: on a small domain, 30 failing messages can be a third of everything it sends.
+            var unreviewed = senders.Where(sender =>
+            {
+                var decided = approvals.TryGetValue(sender.Identity.Key, out var status) ? status : (SenderApprovalStatus?)null;
+                return (SourceReview.CountsAsUnreviewed(sender.Identity, decided) || (decided is null && sender.Identity.IsSpoofingNoise)) && Matters(sender);
+            }).OrderByDescending(sender => sender.Volume).ToList();
             if (unreviewed.Count > 0)
             {
                 blockers.Add(new($"{unreviewed.Count} sender{(unreviewed.Count == 1 ? "" : "s")} not reviewed",

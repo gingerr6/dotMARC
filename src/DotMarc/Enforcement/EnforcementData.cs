@@ -73,7 +73,7 @@ public static class EnforcementData
                     var forwarding = ForwardingDetector.Detect(row.Volume, forwardingEvidence[(row.DomainId, row.SourceIp)]);
                     var domain = domainsById[row.DomainId];
                     var spoof = SpoofHeuristic.Assess(new SpoofEvidence(row.SourceIp, row.Volume, row.Passing > 0, cachedName?.HostName,
-                        cachedName is not null, domain.BlocklistStatus == BlocklistStatus.Listed && SpoofHeuristic.DetailMentionsIp(domain.BlocklistDetail, row.SourceIp)));
+                        cachedName is not null, domain.BlocklistStatus == BlocklistStatus.Listed && SpoofHeuristic.DetailMentionsIp(domain.BlocklistDetail, row.SourceIp), domain.Name));
                     return (Row: row, Identity: SenderIdentity.For(row.SourceIp, cachedName?.HostName,
                         owners.GetValueOrDefault(row.SourceIp)?.Organization ?? IpRangeMatcher.FindContaining(ranges, row.SourceIp)?.Organization,
                         forwarding, spoof));

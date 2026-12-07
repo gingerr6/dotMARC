@@ -90,7 +90,7 @@ public sealed class SenderAutoReviewTests
     [Fact]
     public void ASmallNamedServerFailingEverything_IsSpoofingNoise_NotSpoofing_AndNotUnreviewed()
     {
-        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, AnyAlignedPass: false, "mail.example.net", HostNameResolved: true, ListedOnBlocklist: false));
+        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, AnyAlignedPass: false, "mail.example.net", HostNameResolved: true, ListedOnBlocklist: false, "contoso.com"));
         var identity = SenderIdentity.For("198.51.100.20", "mail.example.net", null, null, spoof);
 
         Assert.False(spoof.IsLikelySpoof);
@@ -110,7 +110,7 @@ public sealed class SenderAutoReviewTests
     [InlineData(50, false, true)]
     public void SpoofingNoise_IsOnlySmallSourcesWithNothingPassing(int volume, bool anyPass, bool noise)
     {
-        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", volume, anyPass, "mail.example.net", HostNameResolved: true, ListedOnBlocklist: false));
+        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", volume, anyPass, "mail.example.net", HostNameResolved: true, ListedOnBlocklist: false, "contoso.com"));
 
         Assert.Equal(noise, spoof.IsNoise);
         Assert.Equal(noise, SenderIdentity.For("198.51.100.20", "mail.example.net", null, null, spoof).IsSpoofingNoise);
@@ -119,10 +119,23 @@ public sealed class SenderAutoReviewTests
     [Fact]
     public void ARecognisedServiceOrAForwarder_IsNeverNoise()
     {
-        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("205.201.128.1", 3, false, "mail1.mcsv.net", true, false));
+        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("205.201.128.1", 3, false, "mail1.mcsv.net", true, false, "contoso.com"));
 
         Assert.False(SenderIdentity.For("205.201.128.1", "mail1.mcsv.net", null, null, spoof).IsSpoofingNoise);
         Assert.False(SenderIdentity.For("198.51.100.20", "mail.example.net", null, "Forwarded by a mailing list.", spoof).IsSpoofingNoise);
+    }
+
+    [Theory]
+    [InlineData("mail.contoso.com", "contoso.com")] // the domain's own server, not set up yet
+    [InlineData("smtp.contoso.co.uk", "shop.contoso.co.uk")] // same organisation, different subdomain
+    public void AFailingServerInTheDomainsOwnOrganisation_IsNeverNoise(string host, string domain) =>
+        Assert.False(SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, false, host, true, false, domain)).IsNoise);
+
+    [Fact]
+    public void ASenderWhoseNameIsntKnownYet_OrWithNoDomain_IsNeverNoise()
+    {
+        Assert.False(SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, false, null, HostNameResolved: false, false, "contoso.com")).IsNoise);
+        Assert.False(SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, false, "mail.example.net", true, false, DomainName: null)).IsNoise);
     }
 
     [Fact]

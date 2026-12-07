@@ -1215,7 +1215,7 @@ else
         _passRate = DomainStatistics.GetPassRate(_domain.Reports);
 
         _sources = DomainStatistics.GetSourceAggregates(_domain.Reports)
-            .Select(a => new SourceRow(a.SourceIp, a.Volume, a.SpfResult.ToString(), a.DkimResult.ToString(), a.Disposition.ToString(), a.OverrideReasonTypes, a.AuthDetails, a.InferredReason))
+            .Select(a => new SourceRow(a.SourceIp, a.Volume, a.SpfResult.ToString(), a.DkimResult.ToString(), a.Disposition.ToString(), a.OverrideReasonTypes, a.AuthDetails, a.InferredReason) { DomainName = _domain.Name })
             .OrderByDescending(s => s.Volume)
             .ToList();
         var recordsByIp = _domain.Reports.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
@@ -2468,13 +2468,16 @@ else
         /// lookup is still running, so a missing name isn't treated as "no reverse DNS" yet.</summary>
         public bool HostNameResolved { get; set; }
         public bool ListedOnBlocklist { get; set; }
+
+        /// <summary>The domain on the page, so a failing server in the domain's own organisation isn't called noise.</summary>
+        public string? DomainName { get; init; }
         public DateTimeOffset? FirstSeenUtc { get; set; }
         public int[] DailyVolumes { get; set; } = [];
 
         // Recomputed as the host name and owner arrive, so a source joins its service once it's recognised.
         public SenderIdentity Identity => SenderIdentity.For(SourceIp, HostName, Organization, DetectedForwarding,
             SpoofHeuristic.Assess(new SpoofEvidence(SourceIp, Volume, SpfResult == nameof(AuthResult.Pass) || DkimResult == nameof(AuthResult.Pass),
-                HostName, HostNameResolved, ListedOnBlocklist)));
+                HostName, HostNameResolved, ListedOnBlocklist, DomainName)));
 
         /// <summary>Why this IP's mail looks forwarded (see ForwardingDetector), or null.</summary>
         public string? DetectedForwarding { get; set; }
