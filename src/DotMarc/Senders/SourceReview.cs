@@ -8,13 +8,15 @@ public static class SourceReview
 {
     public const string LikelySpoofLabel = "Likely spoof";
     public const string ForwarderLabel = "Forwarder";
+    public const string SpoofingNoiseLabel = "Spoofing noise";
 
     public static bool CountsAsUnreviewed(SenderIdentity identity, SenderApprovalStatus? decision) =>
-        decision is null && !identity.IsForwarder && !identity.IsLikelySpoof;
+        decision is null && !identity.IsForwarder && !identity.IsLikelySpoof && !identity.IsSpoofingNoise;
 
     public static string Label(SenderIdentity identity, SenderApprovalStatus? decision) =>
         decision is not null ? SenderApprovalService.Describe(decision)
         : identity.IsForwarder ? ForwarderLabel
         : identity.IsLikelySpoof ? LikelySpoofLabel
+        : identity.IsSpoofingNoise ? SpoofingNoiseLabel
         : SenderApprovalService.Describe(null);
 }

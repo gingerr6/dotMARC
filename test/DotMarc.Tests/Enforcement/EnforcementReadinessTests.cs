@@ -67,6 +67,20 @@ public sealed class EnforcementReadinessTests
     }
 
     [Fact]
+    public void SpoofingNoise_OnlyBlocksEnforcement_WhenItsARealShareOfTheDomainsMail()
+    {
+        var noise = new SenderIdentity("ip:198.51.100.20", "198.51.100.20", false) { IsSpoofingNoise = true };
+        var approved = new Dictionary<string, SenderApprovalStatus> { [Microsoft.Key] = SenderApprovalStatus.Approved };
+
+        // 30 messages beside 10,000 is noise; beside 60 it's a third of the domain's mail and needs a look first.
+        var big = Assess(Domain(), [new(Microsoft, 10_000, 10_000), new(noise, 30, 0)], approved);
+        var small = Assess(Domain(), [new(Microsoft, 60, 60), new(noise, 30, 0)], approved);
+
+        Assert.Empty(big.Blockers);
+        Assert.Equal("1 sender not reviewed", Assert.Single(small.Blockers).Title);
+    }
+
+    [Fact]
     public void Assess_BlocksOnApprovedSendersFailingDmarc()
     {
         var result = Assess(Domain(DmarcPolicyLevel.Quarantine),

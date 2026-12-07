@@ -87,6 +87,77 @@ public sealed class SenderAutoReviewTests
         Assert.Equal(SenderReviewOutcome.Approved, SenderReviewRules.Decide(mailchimp, domain.Name).Outcome);
     }
 
+    [Fact]
+    public void ASmallNamedServerFailingEverything_IsSpoofingNoise_NotSpoofing_AndNotUnreviewed()
+    {
+        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, AnyAlignedPass: false, "mail.example.net", HostNameResolved: true, ListedOnBlocklist: false, "contoso.com"));
+        var identity = SenderIdentity.For("198.51.100.20", "mail.example.net", null, null, spoof);
+
+        Assert.False(spoof.IsLikelySpoof);
+        Assert.True(spoof.IsNoise);
+        Assert.True(identity.IsSpoofingNoise);
+        Assert.False(identity.IsLikelySpoof);
+        Assert.Contains("Spoofing noise", identity.SpoofReason);
+        Assert.False(SourceReview.CountsAsUnreviewed(identity, null));
+        Assert.Equal(SourceReview.SpoofingNoiseLabel, SourceReview.Label(identity, null));
+        // A decision someone saves still wins.
+        Assert.Equal("Approved", SourceReview.Label(identity, SenderApprovalStatus.Approved));
+    }
+
+    [Theory]
+    [InlineData(12, true, false)] // some of it passes: comes back for review
+    [InlineData(51, false, false)] // too much to wave through
+    [InlineData(50, false, true)]
+    public void SpoofingNoise_IsOnlySmallSourcesWithNothingPassing(int volume, bool anyPass, bool noise)
+    {
+        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", volume, anyPass, "mail.example.net", HostNameResolved: true, ListedOnBlocklist: false, "contoso.com"));
+
+        Assert.Equal(noise, spoof.IsNoise);
+        Assert.Equal(noise, SenderIdentity.For("198.51.100.20", "mail.example.net", null, null, spoof).IsSpoofingNoise);
+    }
+
+    [Fact]
+    public void ARecognisedServiceOrAForwarder_IsNeverNoise()
+    {
+        var spoof = SpoofHeuristic.Assess(new SpoofEvidence("205.201.128.1", 3, false, "mail1.mcsv.net", true, false, "contoso.com"));
+
+        Assert.False(SenderIdentity.For("205.201.128.1", "mail1.mcsv.net", null, null, spoof).IsSpoofingNoise);
+        Assert.False(SenderIdentity.For("198.51.100.20", "mail.example.net", null, "Forwarded by a mailing list.", spoof).IsSpoofingNoise);
+    }
+
+    [Theory]
+    [InlineData("mail.contoso.com", "contoso.com")] // the domain's own server, not set up yet
+    [InlineData("smtp.contoso.co.uk", "shop.contoso.co.uk")] // same organisation, different subdomain
+    public void AFailingServerInTheDomainsOwnOrganisation_IsNeverNoise(string host, string domain) =>
+        Assert.False(SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, false, host, true, false, domain)).IsNoise);
+
+    [Fact]
+    public void ASenderWhoseNameIsntKnownYet_OrWithNoDomain_IsNeverNoise()
+    {
+        Assert.False(SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, false, null, HostNameResolved: false, false, "contoso.com")).IsNoise);
+        Assert.False(SpoofHeuristic.Assess(new SpoofEvidence("198.51.100.20", 12, false, "mail.example.net", true, false, DomainName: null)).IsNoise);
+    }
+
+    [Fact]
+    public void TheList_PutsPassingSendersAndTheirDomainsFirst()
+    {
+        SenderReviewItem Left(string domain, string sender, int volume, int passing) => new()
+        {
+            DomainName = domain, SenderKey = sender, SenderLabel = sender, Volume = volume, DmarcPassVolume = passing,
+            Outcome = SenderReviewOutcome.LeftForReview, DecidedBy = "AI", Reason = "x",
+        };
+
+        var ordered = SenderReviewItems.Prioritise(
+        [
+            Left("aaa.example", "big-failing", 900, 0),
+            Left("aaa.example", "small-failing", 10, 0),
+            Left("zzz.example", "failing", 500, 0),
+            Left("zzz.example", "passing", 20, 20),
+        ]).Select(item => $"{item.DomainName}/{item.SenderLabel}");
+
+        Assert.Equal(["zzz.example/passing", "zzz.example/failing", "aaa.example/big-failing", "aaa.example/small-failing"], ordered);
+    }
+
     [Theory]
     [InlineData("2026-12-07T02:59:00Z", null, false)] // before 03:00
     [InlineData("2026-12-07T03:00:00Z", null, true)] // never run

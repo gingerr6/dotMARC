@@ -11,9 +11,13 @@ public sealed record SenderIdentity(string Key, string Label, bool IsService, bo
     /// known forwarding service, which says so by name, and for everything else.</summary>
     public string? ForwardingReason { get; init; }
 
-    /// <summary>Why an unrecognised IP looks like spoofing (see SpoofHeuristic). Null when it doesn't, and when a
-    /// forwarder or a recognised service took the source instead.</summary>
+    /// <summary>Why an unrecognised IP looks like spoofing or spoofing noise (see SpoofHeuristic). Null when it doesn't,
+    /// and when a forwarder or a recognised service took the source instead.</summary>
     public string? SpoofReason { get; init; }
+
+    /// <summary>A small unrecognised IP with nothing passing SPF or DKIM for the domain (see SpoofHeuristic): set aside
+    /// like a likely spoof, so it doesn't wait for review, but labelled as noise. It is never a saved decision.</summary>
+    public bool IsSpoofingNoise { get; init; }
 
     /// <summary>detectedForwarding is ForwardingDetector's verdict on the IP's mail. It only applies to an IP that isn't a
     /// recognised service: a service such as Microsoft 365 is one approval for all its addresses, and some of its mail
@@ -27,7 +31,8 @@ public sealed record SenderIdentity(string Key, string Label, bool IsService, bo
                 IsLikelySpoof: detectedForwarding is null && spoof is { IsLikelySpoof: true })
             {
                 ForwardingReason = detectedForwarding,
-                SpoofReason = detectedForwarding is null && spoof is { IsLikelySpoof: true } ? spoof.Reason : null,
+                SpoofReason = detectedForwarding is null && spoof is { IsLikelySpoof: true } or { IsNoise: true } ? spoof.Reason : null,
+                IsSpoofingNoise = detectedForwarding is null && spoof is { IsNoise: true },
             };
 
     /// <summary>A label for a stored key, for the audit log and alerts.</summary>

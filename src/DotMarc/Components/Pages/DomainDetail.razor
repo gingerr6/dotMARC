@@ -736,7 +736,7 @@ else
                 <HeaderContent>
                     <tr>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.HostName ?? s.SourceIp)"><Hint Text="The server that sent mail as this domain: its name where it has one, otherwise its IP address, then who the address is registered to and its country. Recognised services such as Microsoft 365 are named.">Source</Hint></MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => ApprovalLabel(s))"><Hint Text="Approved: the domain's own mail. Not ours: spoofing. Forwarder: the domain's own mail passed on by a forward, alias or mailing list, nothing to do. 'auto' means the daily automatic sender review decided it, not a person; the tooltip says why. Likely spoof: a small unrecognised source that failed both checks and looks like a home connection or has no name; it doesn't count as waiting for review. Unreviewed: nobody has looked yet. A decision you save replaces the others.">Approval</Hint></MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => ApprovalLabel(s))"><Hint Text="Approved: the domain's own mail. Not ours: spoofing. Forwarder: the domain's own mail passed on by a forward, alias or mailing list, nothing to do. 'auto' means the daily automatic sender review decided it, not a person; the tooltip says why. Likely spoof: a small unrecognised source that failed both checks and looks like a home connection or has no name. Spoofing noise: any other unrecognised source of 50 messages or fewer with nothing passing SPF or DKIM for the domain. Neither counts as waiting for review. Unreviewed: nobody has looked yet. A decision you save replaces the others.">Approval</Hint></MudTableSortLabel></MudTh>
                         <MudTh Style="text-align:right"><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.Volume)"><Hint Text="Messages from this source in the last 30 days, as receivers reported them.">Volume</Hint></MudTableSortLabel></MudTh>
                         <MudTh><Hint Text="Messages a day from this source over the last 7 days.">7d trend</Hint></MudTh>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.FirstSeenUtc ?? DateTimeOffset.MinValue)"><Hint Text="When this source first appeared in a report for this domain.">First seen</Hint></MudTableSortLabel></MudTh>
@@ -755,6 +755,7 @@ else
                                 <MudSelectItem T="string" Value="@UnreviewedFilter">Unreviewed</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.ForwarderLabel">Forwarder</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.LikelySpoofLabel">Likely spoof</MudSelectItem>
+                                <MudSelectItem T="string" Value="@SourceReview.SpoofingNoiseLabel">Spoofing noise</MudSelectItem>
                                 <MudSelectItem T="string" Value="@AutomaticFilter">Decided automatically</MudSelectItem>
                             </MudSelect>
                         </MudTh>
@@ -1214,7 +1215,7 @@ else
         _passRate = DomainStatistics.GetPassRate(_domain.Reports);
 
         _sources = DomainStatistics.GetSourceAggregates(_domain.Reports)
-            .Select(a => new SourceRow(a.SourceIp, a.Volume, a.SpfResult.ToString(), a.DkimResult.ToString(), a.Disposition.ToString(), a.OverrideReasonTypes, a.AuthDetails, a.InferredReason))
+            .Select(a => new SourceRow(a.SourceIp, a.Volume, a.SpfResult.ToString(), a.DkimResult.ToString(), a.Disposition.ToString(), a.OverrideReasonTypes, a.AuthDetails, a.InferredReason) { DomainName = _domain.Name })
             .OrderByDescending(s => s.Volume)
             .ToList();
         var recordsByIp = _domain.Reports.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
@@ -2467,13 +2468,16 @@ else
         /// lookup is still running, so a missing name isn't treated as "no reverse DNS" yet.</summary>
         public bool HostNameResolved { get; set; }
         public bool ListedOnBlocklist { get; set; }
+
+        /// <summary>The domain on the page, so a failing server in the domain's own organisation isn't called noise.</summary>
+        public string? DomainName { get; init; }
         public DateTimeOffset? FirstSeenUtc { get; set; }
         public int[] DailyVolumes { get; set; } = [];
 
         // Recomputed as the host name and owner arrive, so a source joins its service once it's recognised.
         public SenderIdentity Identity => SenderIdentity.For(SourceIp, HostName, Organization, DetectedForwarding,
             SpoofHeuristic.Assess(new SpoofEvidence(SourceIp, Volume, SpfResult == nameof(AuthResult.Pass) || DkimResult == nameof(AuthResult.Pass),
-                HostName, HostNameResolved, ListedOnBlocklist)));
+                HostName, HostNameResolved, ListedOnBlocklist, DomainName)));
 
         /// <summary>Why this IP's mail looks forwarded (see ForwardingDetector), or null.</summary>
         public string? DetectedForwarding { get; set; }

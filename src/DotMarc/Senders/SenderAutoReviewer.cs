@@ -26,9 +26,6 @@ public sealed class SenderAutoReviewer(
     IAlertingService? alerting = null,
     IOptions<DemoOptions>? demoOptions = null)
 {
-    /// <summary>AI questions per run. Senders past it are left for a person and picked up on a later run.</summary>
-    internal const int MaxAiCallsPerRun = 100;
-
     /// <summary>How long the AI's answer about a sender is reused instead of asking again.</summary>
     internal static readonly TimeSpan AiAnswerKeptFor = TimeSpan.FromDays(7);
 
@@ -108,6 +105,7 @@ public sealed class SenderAutoReviewer(
         run.Approved = run.Items.Count(item => item.Outcome == SenderReviewOutcome.Approved);
         run.Forwarders = run.Items.Count(item => item.Outcome == SenderReviewOutcome.Forwarder);
         run.LeftForReview = run.Items.Count(item => item.Outcome == SenderReviewOutcome.LeftForReview);
+        run.SpoofingNoise = run.Items.Count(item => item.Outcome == SenderReviewOutcome.SpoofingNoise);
         run.FinishedUtc = DateTimeOffset.UtcNow;
         await context.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
 
@@ -158,7 +156,18 @@ public sealed class SenderAutoReviewer(
         var decisions = await SenderApprovalService.GetAsync(context, domain.Id, cancellationToken).ConfigureAwait(false);
         foreach (var candidate in SenderCandidateBuilder.Build(domain, domain.Reports, hostNames, owners, ranges))
         {
-            if (decisions.ContainsKey(candidate.Identity.Key) || !SourceReview.CountsAsUnreviewed(candidate.Identity, null))
+            if (decisions.ContainsKey(candidate.Identity.Key))
+            {
+                continue;
+            }
+
+            if (candidate.Identity.IsSpoofingNoise)
+            {
+                run.Items.Add(Item(domain, candidate, SenderReviewOutcome.SpoofingNoise, "Rules", candidate.Identity.SpoofReason ?? "Small and failing both checks.", null));
+                continue;
+            }
+
+            if (!SourceReview.CountsAsUnreviewed(candidate.Identity, null))
             {
                 continue;
             }
@@ -180,7 +189,7 @@ public sealed class SenderAutoReviewer(
                 }
                 else
                 {
-                    decision = decision with { Reason = $"{decision.Reason} The AI wasn't asked: today's limit of {MaxAiCallsPerRun} questions was reached, so the next run will ask." };
+                    decision = decision with { Reason = $"{decision.Reason} The AI wasn't asked: this run's limit of {ai.Limit} questions was reached, so the next run will ask." };
                 }
             }
 
@@ -195,41 +204,45 @@ public sealed class SenderAutoReviewer(
                 }
             }
 
-            run.Items.Add(new SenderReviewItem
-            {
-                DomainId = domain.Id,
-                DomainName = domain.Name,
-                SenderKey = candidate.Identity.Key,
-                SenderLabel = candidate.Identity.Label,
-                Volume = candidate.Volume,
-                Outcome = outcome,
-                DecidedBy = decidedBy,
-                Reason = decision.Reason.Length <= 1000 ? decision.Reason : decision.Reason[..999] + "…",
-                AiVerdict = answer?.Verdict,
-                AiConfidence = answer?.Confidence,
-                AiReason = answer?.Reason,
-            });
+            run.Items.Add(Item(domain, candidate, outcome, decidedBy, decision.Reason, answer));
         }
 
         return lookupsLeft;
     }
 
-    /// <summary>Everything the AI step needs for a run, or null when it can't run: no provider connected, no key, no
-    /// client, or the demo (which never sends data to a provider).</summary>
-    private sealed record AiAccess(string Endpoint, string Model, string ApiKey, ISenderReviewClient Client)
+    private static SenderReviewItem Item(Domain domain, SenderCandidate candidate, SenderReviewOutcome outcome, string decidedBy, string reason,
+        SenderReviewAiResult? answer) => new()
     {
-        public int CallsLeft { get; set; } = MaxAiCallsPerRun;
+        DomainId = domain.Id,
+        DomainName = domain.Name,
+        SenderKey = candidate.Identity.Key,
+        SenderLabel = candidate.Identity.Label,
+        Volume = candidate.Volume,
+        DmarcPassVolume = candidate.DmarcPassVolume,
+        Outcome = outcome,
+        DecidedBy = decidedBy,
+        Reason = reason.Length <= 1000 ? reason : reason[..999] + "…",
+        AiVerdict = answer?.Verdict,
+        AiConfidence = answer?.Confidence,
+        AiReason = answer?.Reason,
+    };
+
+    /// <summary>Everything the AI step needs for a run, or null when it can't run: no provider connected, no key, no
+    /// client, a limit of 0, or the demo (which never sends data to a provider).</summary>
+    private sealed record AiAccess(string Endpoint, string Model, string ApiKey, ISenderReviewClient Client, int Limit)
+    {
+        public int CallsLeft { get; set; } = Limit;
     }
 
     private async Task<AiAccess?> AiAccessAsync(DotMarcDbContext context, SourceSuggestionSettings settings, CancellationToken cancellationToken)
     {
-        if (reviewClient is null || secretStore is null || demoOptions?.Value.Enabled == true || !settings.IsReady())
+        if (reviewClient is null || secretStore is null || demoOptions?.Value.Enabled == true || !settings.IsReady() || settings.AutoReviewMaxAiQuestions <= 0)
         {
             return null;
         }
 
         var apiKey = await secretStore.GetSecretAsync(SourceSuggestionSettings.ApiKeySecretKey, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrEmpty(apiKey) ? null : new AiAccess(settings.Endpoint!, settings.Model!, apiKey, reviewClient);
+        return string.IsNullOrEmpty(apiKey) ? null : new AiAccess(settings.Endpoint!, settings.Model!, apiKey, reviewClient, settings.AutoReviewMaxAiQuestions);
     }
 
     /// <summary>The AI's answer about a sender: reused from a run in the last week when there is one (with when it was

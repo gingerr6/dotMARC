@@ -39,7 +39,7 @@ public static class SenderCandidateBuilder
             var forwarding = ForwardingDetector.Detect(source.Volume, recordsByIp[source.SourceIp].Select(ForwardingEvidence.From));
             var listed = domain.BlocklistStatus == BlocklistStatus.Listed && SpoofHeuristic.DetailMentionsIp(domain.BlocklistDetail, source.SourceIp);
             var spoof = SpoofHeuristic.Assess(new SpoofEvidence(source.SourceIp, source.Volume,
-                source.SpfResult == AuthResult.Pass || source.DkimResult == AuthResult.Pass, cachedName?.HostName, cachedName is not null, listed));
+                source.SpfResult == AuthResult.Pass || source.DkimResult == AuthResult.Pass, cachedName?.HostName, cachedName is not null, listed, domain.Name));
             var identity = SenderIdentity.For(source.SourceIp, cachedName?.HostName, organization, forwarding, spoof);
             perSource.Add((identity, source, cachedName?.HostName, organization, country));
         }

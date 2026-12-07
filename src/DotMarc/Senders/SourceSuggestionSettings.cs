@@ -27,6 +27,13 @@ public sealed class SourceSuggestionSettings
     /// check its choices first. On by default.</summary>
     public bool AutoReviewPracticeMode { get; set; } = true;
 
+    /// <summary>The most senders the automatic review asks the AI about in one run. Answers are reused for a week, so a
+    /// high limit mainly costs on the first run, while it works through the backlog.</summary>
+    public int AutoReviewMaxAiQuestions { get; set; } = DefaultMaxAiQuestions;
+
+    public const int DefaultMaxAiQuestions = 1000;
+    public const int MaxAiQuestionsLimit = 5000;
+
     /// <summary>True when an admin has turned suggestions on and stored everything a call needs.</summary>
     public bool IsReady() =>
         Enabled && !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Model) && ApiKeyConfigured;
