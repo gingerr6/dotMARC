@@ -406,6 +406,9 @@ public sealed class DotMarcDbContext : DbContext, IDataProtectionKeyContext
             entity.Property(item => item.Outcome).HasConversion<string>().HasMaxLength(20);
             entity.Property(item => item.DecidedBy).HasMaxLength(20);
             entity.Property(item => item.Reason).HasMaxLength(1000);
+            entity.Property(item => item.AiVerdict).HasConversion<string>().HasMaxLength(20);
+            entity.Property(item => item.AiConfidence).HasConversion<string>().HasMaxLength(10);
+            entity.Property(item => item.AiReason).HasMaxLength(1000);
             entity.HasIndex(item => new { item.DomainId, item.SenderKey });
         });
 

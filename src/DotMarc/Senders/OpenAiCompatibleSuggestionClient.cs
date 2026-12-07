@@ -18,7 +18,7 @@ public interface ISourceSuggestionClient
 /// <summary>Posts one source to <c>{endpoint}/chat/completions</c> and reads a JSON verdict back. Timeouts and HTTP
 /// failures become a result the page can show; they are not thrown, and the response body is never shown to the
 /// person (it can be large, and a misconfigured proxy might echo a header).</summary>
-public sealed class OpenAiCompatibleSuggestionClient(HttpClient http, ILogger<OpenAiCompatibleSuggestionClient> logger) : ISourceSuggestionClient, IAlertFixClient
+public sealed class OpenAiCompatibleSuggestionClient(HttpClient http, ILogger<OpenAiCompatibleSuggestionClient> logger) : ISourceSuggestionClient, IAlertFixClient, ISenderReviewClient
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -56,6 +56,12 @@ public sealed class OpenAiCompatibleSuggestionClient(HttpClient http, ILogger<Op
     {
         var (content, error) = await CompleteAsync(endpoint, model, apiKey, AlertFixInstructions.Text, JsonSerializer.Serialize(facts, Json), cancellationToken).ConfigureAwait(false);
         return error is not null ? AlertFixResult.Failed(error) : AlertFixReply.Parse(content);
+    }
+
+    public async Task<SenderReviewAiResult> ReviewSenderAsync(string endpoint, string model, string apiKey, SenderReviewFacts facts, CancellationToken cancellationToken)
+    {
+        var (content, error) = await CompleteAsync(endpoint, model, apiKey, SenderReviewAi.Instructions, JsonSerializer.Serialize(facts, Json), cancellationToken).ConfigureAwait(false);
+        return error is not null ? SenderReviewAiResult.Failed(error.Replace(" Nothing was changed.", "", StringComparison.Ordinal)) : SenderReviewAi.Parse(content);
     }
 
     /// <summary>One chat completion: the reply's text, or an error the page can show.</summary>

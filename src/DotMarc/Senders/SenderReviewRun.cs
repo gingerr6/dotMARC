@@ -40,6 +40,11 @@ public sealed class SenderReviewItem
     /// <summary>"Rules" or "AI": which step of the review reached the outcome.</summary>
     public required string DecidedBy { get; set; }
     public required string Reason { get; set; }
+
+    /// <summary>What the AI said, when it was asked, so the same sender isn't asked about again for a week.</summary>
+    public SourceSuggestionVerdict? AiVerdict { get; set; }
+    public SenderReviewConfidence? AiConfidence { get; set; }
+    public string? AiReason { get; set; }
 }
 
 /// <summary>What the automatic review did with a sender. Stored as text, so the names must never change.</summary>

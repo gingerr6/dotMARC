@@ -199,6 +199,11 @@ builder.Services.AddHttpClient<IAlertFixClient, DotMarc.Senders.OpenAiCompatible
 {
     client.Timeout = TimeSpan.FromSeconds(45);
 });
+// The automatic sender review's AI step: the same provider and client, one sender at a time.
+builder.Services.AddHttpClient<DotMarc.Senders.ISenderReviewClient, DotMarc.Senders.OpenAiCompatibleSuggestionClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
 builder.Services.AddSingleton<IAlertWebhookClient, AlertWebhookClient>();
 
 // KeyVault:VaultUri is only set by infra/main.bicep when enableKeyVaultWrite is true (see

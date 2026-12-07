@@ -21,6 +21,8 @@ public interface IAlertingService
     Task ResolvePsaConnectionLostAsync(DotMarc.Psa.PsaKind psa, CancellationToken cancellationToken = default);
     Task RaiseBackupFailedAsync(string reason, CancellationToken cancellationToken = default) => Task.CompletedTask;
     Task ResolveBackupFailedAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+    Task RaiseSendersNeedReviewAsync(string domainName, string message, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    Task ResolveSendersNeedReviewAsync(string domainName, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
 
 public sealed class AlertingService : IAlertingService
@@ -573,6 +575,31 @@ public sealed class AlertingService : IAlertingService
         }
 
         await ResolveAllCopiesAsync(BackupAlertSubject, AlertTypes.BackupFailed, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task RaiseSendersNeedReviewAsync(string domainName, string message, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false);
+        var settings = await NotificationSettingsService.GetAsync(db, cancellationToken).ConfigureAwait(false);
+        if (!settings.Enabled)
+        {
+            return;
+        }
+
+        await EnsureAlertAsync(db, settings, domainName, AlertTypes.SendersNeedReview, "Info", "Senders need review", message, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task ResolveSendersNeedReviewAsync(string domainName, CancellationToken cancellationToken = default)
+    {
+        await using (var db = await _dbFactory.CreateDbContextAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (!await db.AlertEvents.AnyAsync(alert => alert.AlertType == AlertTypes.SendersNeedReview && alert.DomainName == domainName && !alert.IsResolved, cancellationToken).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+
+        await ResolveAllCopiesAsync(domainName, AlertTypes.SendersNeedReview, cancellationToken).ConfigureAwait(false);
     }
 
     public static readonly TimeSpan ApiKeyExpiryWarning = TimeSpan.FromDays(14);
