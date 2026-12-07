@@ -66,9 +66,12 @@
         <MudText Typo="Typo.h6">Automatic sender review</MudText>
         <MudText Typo="Typo.body2" Class="mb-2">
             Once a day, after the overnight reports, dotMARC goes through every monitored domain's Unreviewed senders. It approves
-            a recognised service whose mail passes DKIM signed as the domain, and leaves anything it isn't sure of, or that may
-            be spoofing, Unreviewed for you. It never marks a sender Not ours and never changes a decision someone already made.
-            Its decisions show as "auto" on the Sources tab, with the reason.
+            a recognised service whose mail passes DKIM signed as the domain. With the model above connected, it asks it about
+            the rest, and acts only on a high-confidence answer: approving a legitimate service whose mail passes DMARC, or
+            marking a forwarder. Anything it isn't sure of, or that may be spoofing, stays Unreviewed for you, and raises a
+            Senders need review alert. It never marks a sender Not ours and never changes a decision someone already made. Its
+            decisions show as "auto" on the Sources tab, with the reason. It sends the same facts as Suggest, at most 100
+            questions a day, and doesn't ask about the same sender again for a week.
         </MudText>
         <MudGrid>
             <MudItem xs="12" md="6">

@@ -15,9 +15,10 @@
 <PageTitle>dotMARC - Sender review</PageTitle>
 <MudText Typo="Typo.h4" Class="mb-1">Sender review</MudText>
 <MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
-    Every day after the overnight reports, dotMARC goes through each monitored domain's Unreviewed senders. It approves a
-    recognised service whose mail passes DKIM signed as the domain, and leaves the rest for you. It never marks a sender Not
-    ours and never changes a decision someone made. Switch it on, and practice mode off, under
+    Every day after the overnight reports, dotMARC goes through each monitored domain's Unreviewed senders. Its rules approve a
+    recognised service whose mail passes DKIM signed as the domain; the AI model looks at the rest and acts only when it's
+    sure, approving a legitimate service or marking a forwarder. Whatever's left is for you, with a Senders need review alert.
+    It never marks a sender Not ours and never changes a decision someone made. Switch it on, and practice mode off, under
     <MudLink Href="/ai/settings">AI suggestions</MudLink>.
 </MudText>
 

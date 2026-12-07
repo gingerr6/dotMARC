@@ -33,7 +33,7 @@ public sealed class AlertTypesTests
         Assert.Equal(
             ["MissedReport", "SuspiciousRejectActivity", "TlsrptFailure", "UnexpectedActivityOnNullRoutedDomain",
              "DmarcRecordBroken", "DmarcAuthorizationBroken", "TlsrptRecordBroken", "SpfRecordBroken", "MxRecordBroken",
-             "DkimRecordBroken", "MtaStsFailing", "DanglingCname", "CertificateExpiring", "DomainExpiring", "LookalikeDomain", "Blocklisted", "DmarcPolicyWeakened", "NameserversChanged", "ApiKeyExpiring", "ClientReportFailed", "PsaConnectionLost", "BackupFailed", "UnapprovedSender"],
+             "DkimRecordBroken", "MtaStsFailing", "DanglingCname", "CertificateExpiring", "DomainExpiring", "LookalikeDomain", "Blocklisted", "DmarcPolicyWeakened", "NameserversChanged", "ApiKeyExpiring", "ClientReportFailed", "PsaConnectionLost", "BackupFailed", "UnapprovedSender", "SendersNeedReview"],
             AlertTypes.All.Select(alertType => alertType.Key));
     }
 
@@ -44,7 +44,7 @@ public sealed class AlertTypesTests
         {
             Assert.False(string.IsNullOrWhiteSpace(alertType.DisplayName));
             Assert.False(string.IsNullOrWhiteSpace(alertType.Description));
-            Assert.Equal(alertType.Key is not (AlertTypes.NameserversChanged or AlertTypes.ApiKeyExpiring or AlertTypes.ClientReportFailed or AlertTypes.PsaConnectionLost or AlertTypes.UnapprovedSender or AlertTypes.BackupFailed), alertType.CreatesTicketByDefault);
+            Assert.Equal(alertType.Key is not (AlertTypes.NameserversChanged or AlertTypes.ApiKeyExpiring or AlertTypes.ClientReportFailed or AlertTypes.PsaConnectionLost or AlertTypes.UnapprovedSender or AlertTypes.BackupFailed or AlertTypes.SendersNeedReview), alertType.CreatesTicketByDefault);
         }
     }
 

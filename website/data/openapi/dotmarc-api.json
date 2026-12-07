@@ -1910,7 +1910,8 @@
                   "ClientReportFailed",
                   "PsaConnectionLost",
                   "BackupFailed",
-                  "UnapprovedSender"
+                  "UnapprovedSender",
+                  "SendersNeedReview"
                 ],
                 "type": "string"
               },

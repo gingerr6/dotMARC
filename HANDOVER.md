@@ -43,9 +43,11 @@ _Last updated: Sunday 15 November 2026 (London time)_
 ### Automatic sender review
 - Once a day after 03:00 UK time (and with **Run now** on Manage → **Sender review**, `/senders/review`), dotMARC goes through every monitored domain's Unreviewed senders.
 - **Rules step:** a recognised service with at least 90% of its mail passing DKIM aligned with the domain is **Approved**. SPF alone isn't enough, because other customers of shared platforms (Microsoft 365, Google) pass the same include.
+- **AI step:** what the rules leave goes to the AI provider set up for Suggest, with the same kind of aggregate facts. It asks at most 100 questions a run, and doesn't ask about the same sender again for 7 days. Only a **high-confidence** answer decides anything: a legitimate service with at least 90% of its mail passing DMARC is **Approved**, and a forwarder is marked **Forwarder**. Everything else, including any spoof verdict, is left for a person with what the AI said. The demo never asks the AI.
+- **Alert:** a live (not practice) run raises **Senders need review** (Info, no PSA ticket by default) for each domain with senders left for a person, and closes it for domains with none.
 - It never marks anything **Not ours**, never approves mail failing DMARC, and never replaces an existing decision. Its decisions show as "Approved · auto" on the Sources tab, with the reason in the tooltip, and are audited as "Automatic sender review".
 - Switched on, with **practice mode** off, under Manage → AI suggestions. Practice mode, on by default, records what it would do without saving anything. James asked for practice mode first, for about a week.
-- Code: `src/DotMarc/Senders/SenderAutoReview.cs` (sender grouping and rules), `SenderAutoReviewer.cs` (the run), `SenderAutoReviewScheduler.cs` (daily), `Components/Pages/SenderReview.razor`.
+- Code: `src/DotMarc/Senders/SenderAutoReview.cs` (sender grouping and rules), `SenderReviewAi.cs` (the AI step's facts, prompt, reply and decision), `SenderAutoReviewer.cs` (the run), `SenderAutoReviewScheduler.cs` (daily), `Components/Pages/SenderReview.razor`.
 
 ### AI source suggestions
 - An admin sets up an OpenAI-compatible provider at `/ai/settings` (under Manage, then AI suggestions). The API key is stored encrypted.
