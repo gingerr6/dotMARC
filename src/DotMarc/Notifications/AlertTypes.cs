@@ -57,8 +57,8 @@ public static class AlertTypes
         new(ClientReportFailed, "Client report failed", "A scheduled client report couldn't be sent for 24 hours.", CreatesTicketByDefault: false),
         new(PsaConnectionLost, "PSA connection lost", "dotMARC can no longer sign in to a PSA, so it isn't raising tickets there until someone reconnects.", CreatesTicketByDefault: false),
         new(BackupFailed, "Backup failed", "The nightly offsite backup failed. It's retried hourly; until one works, there's no fresh copy of dotMARC's data offsite.", CreatesTicketByDefault: false),
-        new(SendersNeedReview, "Senders need review", "The daily automatic sender review left senders it wasn't sure of for a person to approve or mark.", CreatesTicketByDefault: false),
         new(UnapprovedSender, "Unapproved sender", "Mail passing DMARC came from a sender nobody approved on a domain whose senders have been reviewed.", CreatesTicketByDefault: false),
+        new(SendersNeedReview, "Senders need review", "The daily automatic sender review left senders it wasn't sure of for a person to approve or mark.", CreatesTicketByDefault: false),
     ];
 
     /// <summary>The DNS health alert types (see DnsHealthAlertEvaluator), which close themselves when the domain stops
