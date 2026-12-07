@@ -18,7 +18,7 @@ namespace DotMarc.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1110,6 +1110,13 @@ namespace DotMarc.Migrations
 
                     b.Property<int>("DomainId")
                         .HasColumnType("integer");
+
+                    b.Property<bool>("IsAutomatic")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
 
                     b.Property<string>("SenderKey")
                         .IsRequired()
@@ -2382,6 +2389,107 @@ namespace DotMarc.Migrations
                         });
                 });
 
+            modelBuilder.Entity("DotMarc.Senders.SenderReviewItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("DecidedBy")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<int>("DomainId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("DomainName")
+                        .IsRequired()
+                        .HasMaxLength(253)
+                        .HasColumnType("character varying(253)");
+
+                    b.Property<string>("Outcome")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("SenderKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("SenderLabel")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<int>("SenderReviewRunId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Volume")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SenderReviewRunId");
+
+                    b.HasIndex("DomainId", "SenderKey");
+
+                    b.ToTable("SenderReviewItems");
+                });
+
+            modelBuilder.Entity("DotMarc.Senders.SenderReviewRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Approved")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("DomainsChecked")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<DateTimeOffset?>("FinishedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Forwarders")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("LeftForReview")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("PracticeMode")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("StartedBy")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("character varying(320)");
+
+                    b.Property<DateTimeOffset>("StartedUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StartedUtc");
+
+                    b.ToTable("SenderReviewRuns");
+                });
+
             modelBuilder.Entity("DotMarc.Senders.SourceSuggestionSettings", b =>
                 {
                     b.Property<int>("Id")
@@ -2391,6 +2499,12 @@ namespace DotMarc.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
 
                     b.Property<bool>("ApiKeyConfigured")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AutoReviewEnabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("AutoReviewPracticeMode")
                         .HasColumnType("boolean");
 
                     b.Property<bool>("Enabled")
@@ -2413,6 +2527,8 @@ namespace DotMarc.Migrations
                         {
                             Id = 1,
                             ApiKeyConfigured = false,
+                            AutoReviewEnabled = false,
+                            AutoReviewPracticeMode = true,
                             Enabled = false
                         });
                 });
@@ -2741,6 +2857,15 @@ namespace DotMarc.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DotMarc.Senders.SenderReviewItem", b =>
+                {
+                    b.HasOne("DotMarc.Senders.SenderReviewRun", null)
+                        .WithMany("Items")
+                        .HasForeignKey("SenderReviewRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("UserAccessScopedGroups", b =>
                 {
                     b.HasOne("DotMarc.Data.Group", null)
@@ -2804,6 +2929,11 @@ namespace DotMarc.Migrations
             modelBuilder.Entity("DotMarc.Notifications.AlertEvent", b =>
                 {
                     b.Navigation("Tickets");
+                });
+
+            modelBuilder.Entity("DotMarc.Senders.SenderReviewRun", b =>
+                {
+                    b.Navigation("Items");
                 });
 #pragma warning restore 612, 618
         }

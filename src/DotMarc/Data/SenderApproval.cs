@@ -14,4 +14,11 @@ public sealed class SenderApproval
     public SenderApprovalStatus Status { get; set; }
     public string? DecidedBy { get; set; }
     public DateTimeOffset DecidedUtc { get; set; }
+
+    /// <summary>True when the automatic sender review made this decision rather than a person. Anyone who can review
+    /// senders can change or clear it; a person's decision is never replaced by the automatic review.</summary>
+    public bool IsAutomatic { get; set; }
+
+    /// <summary>Why the automatic review decided this, shown beside the decision. Null for a person's decision.</summary>
+    public string? Reason { get; set; }
 }

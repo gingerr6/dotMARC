@@ -22,6 +22,8 @@ public static class SourceSuggestionSettingsService
             .Field("Enabled", saved.Enabled, updated.Enabled)
             .Field("Endpoint", saved.Endpoint, updated.Endpoint)
             .Field("Model", saved.Model, updated.Model)
+            .Field("Automatic sender review", saved.AutoReviewEnabled, updated.AutoReviewEnabled)
+            .Field("Practice mode", saved.AutoReviewPracticeMode, updated.AutoReviewPracticeMode)
             .Secret("API key", hasNewKey);
         if (!changes.Any)
         {
@@ -32,6 +34,8 @@ public static class SourceSuggestionSettingsService
         existing.Enabled = updated.Enabled;
         existing.Endpoint = updated.Endpoint;
         existing.Model = updated.Model;
+        existing.AutoReviewEnabled = updated.AutoReviewEnabled;
+        existing.AutoReviewPracticeMode = updated.AutoReviewPracticeMode;
         if (hasNewKey)
         {
             await secretStore.SetSecretAsync(SourceSuggestionSettings.ApiKeySecretKey, newApiKey!, cancellationToken).ConfigureAwait(false);

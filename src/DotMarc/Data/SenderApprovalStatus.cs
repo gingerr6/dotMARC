@@ -8,4 +8,8 @@ public enum SenderApprovalStatus
 
     /// <summary>Not the domain's mail: spoofing, or a forwarder that was looked at and accepted.</summary>
     NotOurs,
+
+    /// <summary>The domain's own mail passed on by someone else's server: a forward, an alias or a mailing list.
+    /// Nothing to fix, and not a sender of the domain's own.</summary>
+    Forwarder,
 }

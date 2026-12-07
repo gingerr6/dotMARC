@@ -1,0 +1,188 @@
+@page "/senders/review"
+@layout DotMarc.Components.Layout.ManageLayout
+@attribute [Authorize(Policy = "ServerManage")]
+@using DotMarc.Audit
+@using DotMarc.Components.Shared
+@using DotMarc.Data
+@using DotMarc.Senders
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<DotMarcDbContext> DbFactory
+@inject SenderAutoReviewer Reviewer
+@inject AuditActorAccessor AuditActorAccessor
+@inject ISnackbar Snackbar
+
+<PageTitle>dotMARC - Sender review</PageTitle>
+<MudText Typo="Typo.h4" Class="mb-1">Sender review</MudText>
+<MudText Typo="Typo.body2" Class="mb-4 mud-text-secondary">
+    Every day after the overnight reports, dotMARC goes through each monitored domain's Unreviewed senders. It approves a
+    recognised service whose mail passes DKIM signed as the domain, and leaves the rest for you. It never marks a sender Not
+    ours and never changes a decision someone made. Switch it on, and practice mode off, under
+    <MudLink Href="/ai/settings">AI suggestions</MudLink>.
+</MudText>
+
+@if (_settings is null)
+{
+    <MudProgressCircular Indeterminate="true" />
+}
+else
+{
+    <div class="d-flex flex-wrap align-center mb-4" style="gap:8px;">
+        <MudChip T="string" Size="Size.Small" Color="@(_settings.AutoReviewEnabled ? Color.Success : Color.Default)">@(_settings.AutoReviewEnabled ? "Runs daily after 03:00" : "Daily run off")</MudChip>
+        @if (_settings.AutoReviewPracticeMode)
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Warning">Practice mode: decides nothing, records what it would do</MudChip>
+        }
+        else
+        {
+            <MudChip T="string" Size="Size.Small" Color="Color.Info">Saves its decisions</MudChip>
+        }
+        <MudSpacer />
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PlayArrow" Disabled="_running" OnClick="RunNowAsync">
+            @(_running ? "Reviewing…" : "Run now")
+        </MudButton>
+    </div>
+
+    @if (_runs.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">The review hasn't run yet. Press Run now to see what it would do; in practice mode it saves nothing.</MudAlert>
+    }
+    else
+    {
+        <MudGrid Class="mb-2">
+            <MudItem xs="12" md="5">
+                <MudSelect T="int" Label="Run" Value="_selectedRunId" ValueChanged="SelectRunAsync" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var run in _runs)
+                    {
+                        <MudSelectItem T="int" Value="run.Id">@RunLabel(run)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+
+        @if (_selected is { } selected)
+        {
+            <MudText Typo="Typo.body1" Class="mb-2">
+                @(selected.PracticeMode ? "Would have approved" : "Approved") <b>@selected.Approved</b>,
+                @(selected.PracticeMode ? "would have marked" : "marked") <b>@selected.Forwarders</b> as forwarders, and left <b>@selected.LeftForReview</b> for you,
+                across @selected.DomainsChecked domains.
+            </MudText>
+            @if (selected.Error is { } error)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-2">@error</MudAlert>
+            }
+
+            <MudTable Items="_items" Dense="true" Hover="true" T="SenderReviewItem" Filter="ItemMatches" Class="dotmarc-compact-table">
+                <ToolBarContent>
+                    <MudChipSet T="string" @bind-SelectedValue="_outcomeFilter" SelectionMode="SelectionMode.SingleSelection" CheckMark="true" Size="Size.Small">
+                        <MudChip T="string" Value="@LeftFilter" Color="Color.Warning">For you (@_items.Count(item => item.Outcome == SenderReviewOutcome.LeftForReview))</MudChip>
+                        <MudChip T="string" Value="@nameof(SenderReviewOutcome.Approved)" Color="Color.Success">Approved (@selected.Approved)</MudChip>
+                        <MudChip T="string" Value="@nameof(SenderReviewOutcome.Forwarder)" Color="Color.Info">Forwarders (@selected.Forwarders)</MudChip>
+                    </MudChipSet>
+                    <MudSpacer />
+                    <MudTextField T="string" @bind-Value="_search" Placeholder="Domain or sender" Immediate="true" Adornment="Adornment.Start"
+                                  AdornmentIcon="@Icons.Material.Filled.Search" Margin="Margin.Dense" Style="max-width:260px" />
+                </ToolBarContent>
+                <HeaderContent>
+                    <MudTh>Domain</MudTh>
+                    <MudTh>Sender</MudTh>
+                    <MudTh Style="text-align:right">Messages (30d)</MudTh>
+                    <MudTh>Outcome</MudTh>
+                    <MudTh>Why</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd><MudLink Href="@($"/domains/{Uri.EscapeDataString(context.DomainName)}/sources")">@context.DomainName</MudLink></MudTd>
+                    <MudTd>@context.SenderLabel</MudTd>
+                    <MudTd Style="text-align:right">@context.Volume.ToString("N0")</MudTd>
+                    <MudTd Class="text-nowrap">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0"
+                                 Color="@(context.Outcome switch { SenderReviewOutcome.Approved => Color.Success, SenderReviewOutcome.Forwarder => Color.Info, _ => Color.Warning })">@OutcomeLabel(context.Outcome)</MudChip>
+                        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">by @context.DecidedBy.ToLowerInvariant()</MudText>
+                    </MudTd>
+                    <MudTd Style="min-width:320px">@context.Reason</MudTd>
+                </RowTemplate>
+                <NoRecordsContent>
+                    <MudText Typo="Typo.body2">Nothing here for this run.</MudText>
+                </NoRecordsContent>
+                <PagerContent>
+                    <MudTablePager PageSizeOptions="new[] { 25, 50, 100 }" />
+                </PagerContent>
+            </MudTable>
+        }
+    }
+}
+
+@code {
+    private const string LeftFilter = nameof(SenderReviewOutcome.LeftForReview);
+    private SourceSuggestionSettings? _settings;
+    private List<SenderReviewRun> _runs = [];
+    private int _selectedRunId;
+    private SenderReviewRun? _selected;
+    private List<SenderReviewItem> _items = [];
+    private string? _outcomeFilter = LeftFilter;
+    private string? _search;
+    private bool _running;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync(selectRunId: null);
+
+    private async Task LoadAsync(int? selectRunId)
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _settings = await db.SourceSuggestionSettings.AsNoTracking().SingleAsync();
+        _runs = await db.SenderReviewRuns.AsNoTracking().OrderByDescending(run => run.StartedUtc).Take(SenderAutoReviewer.RunsKept).ToListAsync();
+        await SelectRunAsync(selectRunId ?? _runs.FirstOrDefault()?.Id ?? 0);
+    }
+
+    private async Task SelectRunAsync(int runId)
+    {
+        _selectedRunId = runId;
+        _selected = _runs.FirstOrDefault(run => run.Id == runId);
+        await using var db = await DbFactory.CreateDbContextAsync();
+        _items = _selected is null
+            ? []
+            : await db.SenderReviewItems.AsNoTracking().Where(item => item.SenderReviewRunId == runId)
+                .OrderBy(item => item.DomainName).ThenByDescending(item => item.Volume).ToListAsync();
+    }
+
+    private async Task RunNowAsync()
+    {
+        _running = true;
+        try
+        {
+            var actor = await AuditActorAccessor.GetAsync();
+            var run = await Reviewer.RunAsync(actor.Email ?? actor.Name ?? "Someone");
+            if (run is null)
+            {
+                Snackbar.Add("A review is already running. Try again in a minute.", Severity.Info);
+                return;
+            }
+
+            await LoadAsync(run.Id);
+            Snackbar.Add(run.PracticeMode
+                ? $"Practice run finished: it would approve {run.Approved} and leave {run.LeftForReview} for you. Nothing was saved."
+                : $"Review finished: approved {run.Approved}, marked {run.Forwarders} as forwarders, and left {run.LeftForReview} for you.",
+                run.Error is null ? Severity.Success : Severity.Warning);
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+
+    private bool ItemMatches(SenderReviewItem item) =>
+        (_outcomeFilter is null || item.Outcome.ToString() == _outcomeFilter)
+        && (string.IsNullOrWhiteSpace(_search)
+            || item.DomainName.Contains(_search, StringComparison.OrdinalIgnoreCase)
+            || item.SenderLabel.Contains(_search, StringComparison.OrdinalIgnoreCase));
+
+    private static string OutcomeLabel(SenderReviewOutcome outcome) => outcome switch
+    {
+        SenderReviewOutcome.Approved => "Approved",
+        SenderReviewOutcome.Forwarder => "Forwarder",
+        _ => "Left for you",
+    };
+
+    private static string RunLabel(SenderReviewRun run) =>
+        $"{DotMarc.Reporting.UkTime.DateTime(run.StartedUtc)}{(run.PracticeMode ? " (practice)" : "")}" +
+        $"{(run.StartedBy == SenderAutoReviewer.ScheduleStarter ? "" : $", run by {run.StartedBy}")}";
+}

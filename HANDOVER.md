@@ -38,8 +38,14 @@ _Last updated: Sunday 15 November 2026 (London time)_
   - SPF and DKIM both failed;
   - it sent 50 messages or fewer;
   - it has no reverse DNS name, or the name looks like a home or dynamic connection.
-- A saved decision (**Approved** or **Not ours**) always overrides the automatic classification.
-- There is **no** manual "Forwarder" decision. Forwarders are only recognised from the built-in list.
+- A saved decision (**Approved**, **Forwarder** or **Not ours**) always overrides the automatic classification. **Forwarder** was added as a decision in December 2026; before that, forwarders were only recognised from the built-in list.
+
+### Automatic sender review
+- Once a day after 03:00 UK time (and with **Run now** on Manage → **Sender review**, `/senders/review`), dotMARC goes through every monitored domain's Unreviewed senders.
+- **Rules step:** a recognised service with at least 90% of its mail passing DKIM aligned with the domain is **Approved**. SPF alone isn't enough, because other customers of shared platforms (Microsoft 365, Google) pass the same include.
+- It never marks anything **Not ours**, never approves mail failing DMARC, and never replaces an existing decision. Its decisions show as "Approved · auto" on the Sources tab, with the reason in the tooltip, and are audited as "Automatic sender review".
+- Switched on, with **practice mode** off, under Manage → AI suggestions. Practice mode, on by default, records what it would do without saving anything. James asked for practice mode first, for about a week.
+- Code: `src/DotMarc/Senders/SenderAutoReview.cs` (sender grouping and rules), `SenderAutoReviewer.cs` (the run), `SenderAutoReviewScheduler.cs` (daily), `Components/Pages/SenderReview.razor`.
 
 ### AI source suggestions
 - An admin sets up an OpenAI-compatible provider at `/ai/settings` (under Manage, then AI suggestions). The API key is stored encrypted.

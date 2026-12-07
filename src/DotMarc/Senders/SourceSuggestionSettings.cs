@@ -20,6 +20,13 @@ public sealed class SourceSuggestionSettings
 
     public bool ApiKeyConfigured { get; set; }
 
+    /// <summary>The daily automatic review of unreviewed senders (see SenderAutoReviewer). Off until an admin turns it on.</summary>
+    public bool AutoReviewEnabled { get; set; }
+
+    /// <summary>While on, the automatic review records what it would decide without saving any decision, so an admin can
+    /// check its choices first. On by default.</summary>
+    public bool AutoReviewPracticeMode { get; set; } = true;
+
     /// <summary>True when an admin has turned suggestions on and stored everything a call needs.</summary>
     public bool IsReady() =>
         Enabled && !string.IsNullOrWhiteSpace(Endpoint) && !string.IsNullOrWhiteSpace(Model) && ApiKeyConfigured;
