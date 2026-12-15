@@ -32,6 +32,7 @@ command line.
 | `ENTRAID_TENANT_ID` | no | Defaults to `GRAPH_TENANT_ID` |
 | `INITIAL_ADMIN_EMAILS` | yes | Comma-separated; these people become Admins on first start |
 | `GRAPH_TLSRPT_MAILBOX_ADDRESS` | no | Separate TLS-RPT mailbox |
+| `SPAMHAUS_DQS_KEY` | no | Spamhaus Data Query Service key, so ZEN checks work when the Droplet's resolver is a public one. The key alone, not the whole DNS name |
 | `DOTMARC_IMAGE` | no | Image to run, default `ghcr.io/homotechsual/dotmarc`; the workflow defaults it to this fork's `ghcr.io/gingerr6/dotmarc` |
 | `DOTMARC_VERSION` | no | Image tag, default `0.9.3`. For a fork's image, use a commit's full SHA or `edge` |
 | `DO_REGION`, `DO_SIZE`, `DO_DROPLET_NAME` | no | Defaults `lon1`, `s-1vcpu-2gb`, `dotmarc` |

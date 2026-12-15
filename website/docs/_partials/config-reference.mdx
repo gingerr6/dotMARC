@@ -12,6 +12,7 @@ Set via environment variables (double-underscore nesting):
 | `EntraId__ClientSecret` | Dashboard app registration's client secret |
 | `ConnectionStrings__DotMarc` | PostgreSQL connection string; defaults to `Host=localhost;Database=dotmarc;Username=dotmarc;Password=dotmarc` |
 | `InitialAdmins__Emails` | Comma-separated list of email addresses granted the Admin role the very first time the app starts with no existing access grants either a genuinely fresh install, or this app's first deploy of the permissions feature to an existing live environment. Only takes effect while the `UserAccess` table is empty; harmless to leave set afterwards. |
+| `Blocklists__DqsKey` | Optional Spamhaus Data Query Service key. When set, Spamhaus ZEN is queried as `<reversed-ip>.<key>.zen.dq.spamhaus.net`. Leave empty to use the public mirror `zen.spamhaus.org`. |
 
 :::danger[Set `InitialAdmins__Emails` before deploying this feature]
 
@@ -21,3 +22,10 @@ on that first startup. If you deploy without it, recovery requires direct databa
 insert a `UserAccess` row pointing at a locked `Admin` role.
 
 :::
+
+`Blocklists__DqsKey` is the key alone, not the whole DNS name. Spamhaus refuses public-mirror queries that
+arrive through a public or open resolver and answers with an address in `127.255.255.0/24` (for example
+`127.255.255.254`). dotMARC never treats those as a listing: the blocklist check says ZEN couldn't be
+checked and tells you to set this key. A free key is requested from
+[Spamhaus Data Query Service](https://docs.spamhaus.com/datasets/docs/source/70-access-methods/data-query-service/015-migrating-to-dqs.html).
+Docker Compose reads it from `SPAMHAUS_DQS_KEY` in the `.env` file.
