@@ -124,8 +124,11 @@ and their alerts, never sign-ins, settings or access changes.
 ## Reports and downloads
 
 - **Sending sources:** `GET /api/v1/domains/{domain}/sources` lists every IP that sent as the domain, busiest first, with
-  its pass rate and, once dotMARC has looked it up, who owns it. The report summary only shows the top few. The API
-  does not ask for an AI suggestion. A key can't ask for one. Suggestions stay on the Sources tab in the web app.
+  its pass rate and, once dotMARC has looked it up, who owns it. The report summary only shows the top few.
+  `GET /api/v1/domains/{domain}/sources/{sourceIp}` is one IP's records for the same range, with identical checks combined:
+  dates, reporter, count, disposition, the aligned results, and each SPF or DKIM check. `aligned` is false when the
+  checked domain isn't the From domain. Encode the IP, so an IPv6 colon is `%3A`. The API does not ask for an AI
+  suggestion. A key can't ask for one. Suggestions stay on the Sources tab in the web app.
 - **Individual reports:** `GET /api/v1/domains/{domain}/reports` and `.../tls-reports` list the DMARC and TLS reports
   received. Add `/{id}/raw` to one report's address for the original file, exactly as the receiver sent it.
 - **The dashboard's figures:** `GET /api/v1/summary` gives the headline numbers over every domain the key can see.

@@ -170,6 +170,16 @@ internal static class ApiExamples
         [typeof(ApiTag)] = new ApiTag(7, "Microsoft 365", "Primary", 30),
         [typeof(ApiCheck)] = new ApiCheck("Ok", ExampleTime, null),
         [typeof(ApiSource)] = new ApiSource("203.0.113.25", 1480, "Pass", "Pass", "None"),
+        [typeof(ApiSourceBreakdown)] = new ApiSourceBreakdown("203.0.113.25", 40,
+        [
+            new ApiSourceBreakdownGroup(ExampleTime, ExampleTime.AddDays(1), ["google.com"], 30, "None", "Fail", "Fail", "contoso.example",
+                [new ApiSourceAuthDetail("Spf", "mail.sender.example", "Pass", null, "MFrom", false)]),
+            new ApiSourceBreakdownGroup(ExampleTime, ExampleTime.AddDays(1), ["google.com"], 10, "None", "Fail", "Pass", "contoso.example",
+            [
+                new ApiSourceAuthDetail("Spf", "forward.example", "Pass", null, "MFrom", false),
+                new ApiSourceAuthDetail("Dkim", "contoso.example", "Pass", "selector1", null, true),
+            ]),
+        ]),
         [typeof(ApiAlert)] = new ApiAlert(901, "SpfRecordBroken", "SPF record broken", "contoso.example", new ApiNamedRef(42, "contoso.example"), "Warning",
             "SPF record broken", "contoso.example's SPF record has more than 10 DNS lookups.", ExampleTime, false, null, false,
             [new ApiAlertTicket("HaloPsa", "T-1042", true, ExampleTime, ExampleTime)]),

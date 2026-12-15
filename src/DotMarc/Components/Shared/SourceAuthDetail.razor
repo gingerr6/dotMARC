@@ -1,0 +1,103 @@
+@using DotMarc.Data
+@using DotMarc.Reporting
+
+@* The checks behind one source IP. The aligned SPF/DKIM on each block are what DMARC used; the lines under them are
+   the domains the receiver actually checked, with a domain that isn't the From domain marked. *@
+@if (Groups.Count == 0)
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary">No records in this period.</MudText>
+}
+else
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-1">@Caption</MudText>
+    @foreach (var group in Groups)
+    {
+        var spf = group.Checks.Where(check => check.Mechanism == DmarcAuthMechanism.Spf).ToList();
+        var dkim = group.Checks.Where(check => check.Mechanism == DmarcAuthMechanism.Dkim).ToList();
+        <div class="dotmarc-source-record">
+            <div class="d-flex flex-wrap align-baseline" style="gap:0 12px;">
+                <MudText Typo="Typo.subtitle2">@TlsrptReportDetail.DateRange(group.DateRangeBeginUtc, group.DateRangeEndUtc)</MudText>
+                @if (group.ReportingOrgs.Count > 0)
+                {
+                    <MudText Typo="Typo.body2">@string.Join(", ", group.ReportingOrgs)</MudText>
+                }
+                <MudText Typo="Typo.body2">@group.MessageCount.ToString("N0") @(group.MessageCount == 1 ? "message" : "messages")</MudText>
+                <MudText Typo="Typo.body2">@group.Disposition</MudText>
+                <MudTooltip Text="Aligned results: Pass only when the check passed for the From domain. A pass for a different domain still shows as Fail here." Arrow="true">
+                    <MudText Typo="Typo.body2">SPF @group.SpfResult · DKIM @group.DkimResult</MudText>
+                </MudTooltip>
+                @if (!string.IsNullOrWhiteSpace(group.HeaderFrom))
+                {
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">From @group.HeaderFrom</MudText>
+                }
+            </div>
+            @if (spf.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary dotmarc-source-auth">SPF: no check reported</MudText>
+            }
+            @foreach (var check in spf)
+            {
+                var highlight = SourceAuthBreakdown.ShouldHighlight(group, check);
+                <div class="dotmarc-source-auth">
+                    <MudText Typo="Typo.body2">
+                        <b>SPF</b> <span class="@(highlight ? "dotmarc-auth-misaligned" : null)">@DomainText(check)</span> <span class="mud-text-secondary">@Extras(check)</span>
+                    </MudText>
+                    @if (highlight)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@Mismatch(group)</MudText>
+                    }
+                </div>
+            }
+            @if (dkim.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Class="mud-text-secondary dotmarc-source-auth">DKIM: no signature reported</MudText>
+            }
+            @foreach (var signature in dkim)
+            {
+                var signatureMismatch = SourceAuthBreakdown.ShouldHighlight(group, signature);
+                <div class="dotmarc-source-auth">
+                    <MudText Typo="Typo.body2">
+                        <b>DKIM</b> <span class="@(signatureMismatch ? "dotmarc-auth-misaligned" : null)">@DomainText(signature)</span> <span class="mud-text-secondary">@Extras(signature)</span>
+                    </MudText>
+                    @if (signatureMismatch)
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@Mismatch(group)</MudText>
+                    }
+                </div>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<SourceAuthGroup> Groups { get; set; } = [];
+
+    private string Caption => Groups.Count > 1
+        ? $"Last {(int)DomainStatistics.ReportWindow.TotalDays} days, {Groups.Count:N0} combinations, busiest first."
+        : $"Last {(int)DomainStatistics.ReportWindow.TotalDays} days.";
+
+    private static string DomainText(SourceAuthCheck check) =>
+        string.IsNullOrWhiteSpace(check.Domain) ? "(no domain)" : check.Domain;
+
+    private static string Extras(SourceAuthCheck check)
+    {
+        var parts = new List<string> { check.Result.ToString() };
+        if (!string.IsNullOrWhiteSpace(check.Selector))
+        {
+            parts.Add($"selector {check.Selector}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(check.Scope))
+        {
+            parts.Add(check.Scope);
+        }
+
+        return string.Join(" · ", parts);
+    }
+
+    private static string Mismatch(SourceAuthGroup group) =>
+        string.IsNullOrWhiteSpace(group.HeaderFrom)
+            ? "Doesn't match the From domain."
+            : $"Doesn't match the From domain ({group.HeaderFrom}).";
+}

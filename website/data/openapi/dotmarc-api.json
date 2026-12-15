@@ -1512,6 +1512,172 @@
         ],
         "type": "object"
       },
+      "ApiSourceAuthDetail": {
+        "properties": {
+          "aligned": {
+            "type": "boolean"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "mechanism": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          },
+          "scope": {
+            "nullable": true,
+            "type": "string"
+          },
+          "selector": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "mechanism",
+          "domain",
+          "result",
+          "selector",
+          "scope",
+          "aligned"
+        ],
+        "type": "object"
+      },
+      "ApiSourceBreakdown": {
+        "example": {
+          "groups": [
+            {
+              "authDetails": [
+                {
+                  "aligned": false,
+                  "domain": "mail.sender.example",
+                  "mechanism": "Spf",
+                  "result": "Pass",
+                  "scope": "MFrom",
+                  "selector": null
+                }
+              ],
+              "dateRangeBeginUtc": "2026-10-01T09:30:00+00:00",
+              "dateRangeEndUtc": "2026-10-02T09:30:00+00:00",
+              "disposition": "None",
+              "dkim": "Fail",
+              "headerFrom": "contoso.example",
+              "messageCount": 30,
+              "reportingOrgs": [
+                "google.com"
+              ],
+              "spf": "Fail"
+            },
+            {
+              "authDetails": [
+                {
+                  "aligned": false,
+                  "domain": "forward.example",
+                  "mechanism": "Spf",
+                  "result": "Pass",
+                  "scope": "MFrom",
+                  "selector": null
+                },
+                {
+                  "aligned": true,
+                  "domain": "contoso.example",
+                  "mechanism": "Dkim",
+                  "result": "Pass",
+                  "scope": null,
+                  "selector": "selector1"
+                }
+              ],
+              "dateRangeBeginUtc": "2026-10-01T09:30:00+00:00",
+              "dateRangeEndUtc": "2026-10-02T09:30:00+00:00",
+              "disposition": "None",
+              "dkim": "Pass",
+              "headerFrom": "contoso.example",
+              "messageCount": 10,
+              "reportingOrgs": [
+                "google.com"
+              ],
+              "spf": "Fail"
+            }
+          ],
+          "ip": "203.0.113.25",
+          "messageCount": 40
+        },
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/ApiSourceBreakdownGroup"
+            },
+            "type": "array"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "messageCount": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ip",
+          "messageCount",
+          "groups"
+        ],
+        "type": "object"
+      },
+      "ApiSourceBreakdownGroup": {
+        "properties": {
+          "authDetails": {
+            "items": {
+              "$ref": "#/components/schemas/ApiSourceAuthDetail"
+            },
+            "type": "array"
+          },
+          "dateRangeBeginUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "dateRangeEndUtc": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "dkim": {
+            "type": "string"
+          },
+          "headerFrom": {
+            "type": "string"
+          },
+          "messageCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "reportingOrgs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spf": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dateRangeBeginUtc",
+          "dateRangeEndUtc",
+          "reportingOrgs",
+          "messageCount",
+          "disposition",
+          "spf",
+          "dkim",
+          "headerFrom",
+          "authDetails"
+        ],
+        "type": "object"
+      },
       "ApiSourceDetail": {
         "properties": {
           "country": {
@@ -3980,6 +4146,131 @@
           }
         },
         "summary": "List a domain's sending sources",
+        "tags": [
+          "Reports"
+        ],
+        "x-dotmarc-permission": "DomainsView"
+      }
+    },
+    "/api/v1/domains/{domain}/sources/{sourceIp}": {
+      "get": {
+        "description": "That IP's records over the range, with identical checks combined: the dates, who reported them, how many messages, what receivers did, and the aligned SPF and DKIM results (Pass only when the check passed for the header-From domain). authDetails are the checks themselves: an SPF domain, result and scope (MFrom or Helo), or a DKIM domain, selector and result. aligned is false when that domain isn't the From domain or a subdomain of it, either way, which is why a check can pass and DMARC still fail. The IP is the one the sources list returns; encode it, so an IPv6 colon is %3A. An IP with no mail in the range is a 404. Same days, from and to as the sources list. Accepts the domain's id or its name, such as contoso.example.\n\nNeeds the DomainsView permission.",
+        "operationId": "GetSource",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "domain",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sourceIp",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The last 1 to 30 days (default 30). Use this or from and to.",
+            "in": "query",
+            "name": "days",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Start of the range: a date (2026-10-01) or time with a zone, included. At most 366 days before to.",
+            "in": "query",
+            "name": "from",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "End of the range: a date or time, not included. Defaults to now.",
+            "in": "query",
+            "name": "to",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiSourceBreakdown"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            },
+            "description": "The request couldn't be used. `errors` names each field that's wrong and why."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "No API key was sent, or the key is unknown, expired or revoked."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "The key's role doesn't have the permission this operation needs, or the key is limited to certain groups and this would reach outside them. `detail` says which."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "There's no such item, or this key can't see it. A key limited to certain groups can't see what's outside them."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "This key has made more requests this minute than dotMARC allows (120 by default). Wait for the number of seconds in the Retry-After header, then try again."
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Something went wrong in dotMARC that the request didn't cause. It's safe to retry a read; check before retrying a change. If it keeps happening, dotMARC's logs have the details."
+          }
+        },
+        "summary": "Show how one IP authenticated",
         "tags": [
           "Reports"
         ],
