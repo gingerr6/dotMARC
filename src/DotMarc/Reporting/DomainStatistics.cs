@@ -148,10 +148,27 @@ public static class DomainStatistics
         return matching.Any(d => d.Result == DmarcMechanismResult.Pass) ? MechanismOutcome.Misaligned : MechanismOutcome.Failed;
     }
 
-    private static bool IsAligned(string mechanismDomain, string headerFrom) =>
-        string.Equals(mechanismDomain, headerFrom, StringComparison.OrdinalIgnoreCase)
-        || headerFrom.EndsWith("." + mechanismDomain, StringComparison.OrdinalIgnoreCase)
-        || mechanismDomain.EndsWith("." + headerFrom, StringComparison.OrdinalIgnoreCase);
+    /// <summary>Whether the domain an SPF or DKIM check named aligns with the header-From domain: the same name, or
+    /// either one a subdomain of the other. Not an RFC 7489 organisational domain, which would need a public suffix
+    /// list. A blank name doesn't align. A trailing dot is ignored.</summary>
+    public static bool AlignsWithHeaderFrom(string? mechanismDomain, string? headerFrom)
+    {
+        if (string.IsNullOrWhiteSpace(mechanismDomain) || string.IsNullOrWhiteSpace(headerFrom))
+        {
+            return false;
+        }
+
+        var check = mechanismDomain.Trim().TrimEnd('.');
+        var from = headerFrom.Trim().TrimEnd('.');
+        if (check.Length == 0 || from.Length == 0)
+        {
+            return false;
+        }
+
+        return string.Equals(check, from, StringComparison.OrdinalIgnoreCase)
+            || from.EndsWith("." + check, StringComparison.OrdinalIgnoreCase)
+            || check.EndsWith("." + from, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Attributes a failing record to SPF, DKIM, or Both - the same three reason-
     /// breakdown buckets InferAuthFailureCategory feeds. SPF/DKIM apply only when one mechanism

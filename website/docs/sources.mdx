@@ -69,6 +69,22 @@ The flag is cautious:
 The unapproved-sender alert is only for mail that *passed* DMARC from a sender nobody approved.
 Likely spoofs failed both checks, so they don't raise it.
 
+## Why a check failed
+
+The SPF and DKIM columns are the aligned results. A pass means the check passed for the domain in the
+message's From header. A check can pass for a different domain and the column still says Fail: that
+is the usual reason a source fails DMARC.
+
+**Details** on a source lists the records for that IP over the last 30 days. Identical checks are
+one block: the dates they cover, who reported them, how many messages, what the receiver did, and
+the aligned SPF and DKIM results. Under that, each SPF line names the domain, the result and whether
+it was the envelope sender (MFrom) or the server name (Helo), and each DKIM line names the signing
+domain, the selector and the result. A domain that isn't the From domain, or a subdomain of it, is
+marked. Helo is the server's own name, so it is only marked when the report has no envelope domain.
+
+The same breakdown is `GET /api/v1/domains/{domain}/sources/{sourceIp}`, with the same date filters as
+the sources list. `aligned` is false when that domain doesn't match the From domain.
+
 ## AI suggestions
 
 An admin connects an OpenAI-compatible model under **Manage > AI suggestions**: an endpoint, a

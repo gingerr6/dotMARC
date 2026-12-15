@@ -740,9 +740,10 @@ else
                         <MudTh Style="text-align:right"><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.Volume)"><Hint Text="Messages from this source in the last 30 days, as receivers reported them.">Volume</Hint></MudTableSortLabel></MudTh>
                         <MudTh><Hint Text="Messages a day from this source over the last 7 days.">7d trend</Hint></MudTh>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.FirstSeenUtc ?? DateTimeOffset.MinValue)"><Hint Text="When this source first appeared in a report for this domain.">First seen</Hint></MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.SpfResult)"><Hint Text="Whether SPF passed: the sending server is listed in the domain's SPF record. Forwarding always breaks SPF, so a fail here isn't always a problem.">SPF</Hint></MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.DkimResult)"><Hint Text="Whether DKIM passed: the message carried a valid signature from the domain. Signatures survive forwarding.">DKIM</Hint></MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.SpfResult)"><Hint Text="Whether SPF passed for this domain. A fail here isn't always a problem: forwarding breaks SPF, and a check can pass for a different domain. Details names the domain the receiver actually checked.">SPF</Hint></MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.DkimResult)"><Hint Text="Whether DKIM passed for this domain. Signatures survive forwarding. A fail can still mean a signature passed for a different domain. Details names the signing domain and selector.">DKIM</Hint></MudTableSortLabel></MudTh>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.Disposition)"><Hint Text="What the receiving server did with the mail: none (delivered), quarantine (junk) or reject (refused). Beneath it, why the receiver didn't follow the DMARC policy, when it says: forwarded, mailing list, local policy and so on.">Disposition</Hint></MudTableSortLabel></MudTh>
+                        <MudTh></MudTh>
                     </tr>
                     @if (_showSourceFilters)
                     {
@@ -792,6 +793,7 @@ else
                             </MudSelect>
                             <MudTextField T="string" @bind-Value="_sourceReasonFilter" Placeholder="Reason" Immediate="true" Margin="Margin.Dense" />
                         </MudTh>
+                        <MudTh></MudTh>
                     </tr>
                     }
                 </HeaderContent>
@@ -902,7 +904,20 @@ else
                             <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.ReasonSummary</MudText>
                         }
                     </MudTd>
+                    <MudTd Class="text-nowrap" Style="text-align:right">
+                        <MudButton Size="Size.Small" Variant="Variant.Text" aria-label="@($"Authentication details for {context.SourceIp}")"
+                                   EndIcon="@(_openSources.Contains(context.SourceIp) ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                                   OnClick="@(() => ToggleSource(context.SourceIp))" aria-expanded="@(_openSources.Contains(context.SourceIp) ? "true" : "false")">Details</MudButton>
+                    </MudTd>
                 </RowTemplate>
+                <ChildRowContent>
+                    @if (_openSources.Contains(context.SourceIp))
+                    {
+                        <td colspan="9" class="dotmarc-source-detail">
+                            <SourceAuthDetail Groups="context.AuthGroups" />
+                        </td>
+                    }
+                </ChildRowContent>
             </MudTable>
         </MudTabPanel>
 
@@ -1040,6 +1055,17 @@ else
     // Which TLS report rows are open, and which of those show the raw JSON.
     private readonly HashSet<int> _openTlsrptReports = [];
     private readonly HashSet<int> _rawTlsrptReports = [];
+
+    // Which source rows are open. The checks are already loaded with the page, so opening one doesn't fetch.
+    private readonly HashSet<string> _openSources = new(StringComparer.Ordinal);
+
+    private void ToggleSource(string sourceIp)
+    {
+        if (!_openSources.Remove(sourceIp))
+        {
+            _openSources.Add(sourceIp);
+        }
+    }
 
     private void ToggleTlsrptReport(int id)
     {
@@ -1218,10 +1244,15 @@ else
             .Select(a => new SourceRow(a.SourceIp, a.Volume, a.SpfResult.ToString(), a.DkimResult.ToString(), a.Disposition.ToString(), a.OverrideReasonTypes, a.AuthDetails, a.InferredReason) { DomainName = _domain.Name })
             .OrderByDescending(s => s.Volume)
             .ToList();
+        var authGroups = SourceAuthBreakdown.BySource(_domain.Reports);
         var recordsByIp = _domain.Reports.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
         foreach (var source in _sources)
         {
             source.DetectedForwarding = ForwardingDetector.Detect(source.Volume, recordsByIp[source.SourceIp].Select(ForwardingEvidence.From));
+            if (authGroups.TryGetValue(source.SourceIp, out var groups))
+            {
+                source.AuthGroups = groups;
+            }
         }
 
         _returnPaths = ReturnPathDomains.From(_domain.Name, _domain.Reports).Take(5).Select(domain => new ReturnPathRow(domain, null)).ToList();
@@ -2457,6 +2488,9 @@ else
         public string Disposition { get; } = disposition;
         public IReadOnlyList<DmarcPolicyOverrideType> OverrideReasonTypes { get; } = overrideReasonTypes;
         public IReadOnlyList<AuthDetailSummary> AuthDetails { get; } = authDetails;
+
+        /// <summary>The distinct SPF/DKIM checks for this IP in the 30-day window, busiest combination first.</summary>
+        public IReadOnlyList<SourceAuthGroup> AuthGroups { get; set; } = [];
         public string? InferredReason { get; } = inferredReason;
         public string? Organization { get; set; }
         public string? Country { get; set; }

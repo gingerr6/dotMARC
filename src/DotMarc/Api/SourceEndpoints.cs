@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using DotMarc.Data;
 using DotMarc.IpEnrichment;
+using DotMarc.Reporting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,13 @@ public static class SourceEndpoints
         [FromQuery(Name = "pageSize")] public string? PageSize { get; set; }
     }
 
+    public sealed class SourceDetailFilters
+    {
+        [FromQuery(Name = "days")] public string? Days { get; set; }
+        [FromQuery(Name = "from")] public string? From { get; set; }
+        [FromQuery(Name = "to")] public string? To { get; set; }
+    }
+
     private static readonly IReadOnlyList<string> Results = ["passing", "failing"];
     private static readonly IReadOnlyList<string> PassOrFail = ["Pass", "Fail"];
 
@@ -52,6 +60,17 @@ public static class SourceEndpoints
             .DocumentsFilter("organization", "Part of the network owner's name, in any letter case. IPs dotMARC hasn't looked up yet never match.")
             .DocumentsFilter("page", "Which page, from 1 (default 1).", type: JsonSchemaType.Integer)
             .DocumentsFilter("pageSize", $"How many a page, 1 to {DomainReadEndpoints.MaximumPageSize} (default {DefaultPageSize}).", type: JsonSchemaType.Integer);
+
+        api.MapGet("/domains/{domain}/sources/{sourceIp}", GetSourceAsync)
+            .RequirePermission(Permission.DomainsView)
+            .WithTags(ApiTags.Reports)
+            .WithName("GetSource")
+            .WithSummary("Show how one IP authenticated")
+            .WithDescription($"That IP's records over the range, with identical checks combined: the dates, who reported them, how many messages, what receivers did, and the aligned SPF and DKIM results (Pass only when the check passed for the header-From domain). authDetails are the checks themselves: an SPF domain, result and scope (MFrom or Helo), or a DKIM domain, selector and result. aligned is false when that domain isn't the From domain or a subdomain of it, either way, which is why a check can pass and DMARC still fail. The IP is the one the sources list returns; encode it, so an IPv6 colon is %3A. An IP with no mail in the range is a 404. Same days, from and to as the sources list. {ApiDomainKey.Description}")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .DocumentsFilter("days", "The last 1 to 30 days (default 30). Use this or from and to.", type: JsonSchemaType.Integer)
+            .DocumentsFilter("from", "Start of the range: a date (2026-10-01) or time with a zone, included. At most 366 days before to.")
+            .DocumentsFilter("to", "End of the range: a date or time, not included. Defaults to now.");
     }
 
     private static async Task<Results<Ok<ApiPage<ApiSourceDetail>>, ValidationProblem, ProblemHttpResult>> ListSourcesAsync(
@@ -146,6 +165,52 @@ public static class SourceEndpoints
         }).ToList();
         return TypedResults.Ok(new ApiPage<ApiSourceDetail>(items, pageNumber, size, totalCount));
     }
+
+    private static async Task<Results<Ok<ApiSourceBreakdown>, ValidationProblem, ProblemHttpResult>> GetSourceAsync(
+        [FromRoute(Name = "domain")] string domainKey, [FromRoute(Name = "sourceIp")] string sourceIp,
+        [AsParameters] SourceDetailFilters filters, ClaimsPrincipal user, IDbContextFactory<DotMarcDbContext> dbFactory,
+        TimeProvider timeProvider, CancellationToken cancellationToken)
+    {
+        var reader = new ApiFilterReader();
+        var (startUtc, endUtc) = reader.ReportRange(filters.Days, filters.From, filters.To, timeProvider.GetUtcNow());
+        if (reader.Problem is { } problem)
+        {
+            return problem;
+        }
+
+        sourceIp = sourceIp.Trim();
+        await using var context = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var domainId = await ApiDomainKey.Matching(ApiScope.From(user).Domains(context.Domains.AsNoTracking()), domainKey)
+            .Select(domain => (int?)domain.Id).SingleOrDefaultAsync(cancellationToken);
+        if (domainId is null)
+        {
+            return ApiProblems.NotFound($"domain {domainKey}");
+        }
+
+        var records = await context.ReportRecords.AsNoTracking()
+            .Where(record => record.Report.DomainId == domainId && record.SourceIp == sourceIp
+                && record.Report.ReceivedUtc >= startUtc && record.Report.ReceivedUtc < endUtc)
+            .Include(record => record.AuthDetails)
+            .Include(record => record.Report)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+        if (records.Count == 0)
+        {
+            return ApiProblems.NotFound($"source {sourceIp} for {domainKey} in this range");
+        }
+
+        var groups = SourceAuthBreakdown.Group(records.Select(record => SourceAuthBreakdown.From(record.Report, record)));
+        return TypedResults.Ok(ToBreakdown(sourceIp, groups));
+    }
+
+    private static ApiSourceBreakdown ToBreakdown(string ip, IReadOnlyList<SourceAuthGroup> groups) => new(
+        ip,
+        groups.Sum(group => group.MessageCount),
+        groups.Select(group => new ApiSourceBreakdownGroup(
+            group.DateRangeBeginUtc, group.DateRangeEndUtc, group.ReportingOrgs, group.MessageCount,
+            group.Disposition.ToString(), group.SpfResult.ToString(), group.DkimResult.ToString(), group.HeaderFrom,
+            group.Checks.Select(check => new ApiSourceAuthDetail(
+                check.Mechanism.ToString(), check.Domain, check.Result.ToString(), check.Selector, check.Scope, check.Aligned)).ToList())).ToList());
 
     /// <summary>The network owner for each IP from dotMARC's lookup cache, as the domain page shows it: the IP's own
     /// result while it's current, else a cached range containing it, else unknown. Never looks anything up.</summary>

@@ -121,4 +121,92 @@ public sealed class SourceEndpointTests : IAsyncLifetime
         Assert.Contains("\"days\"", body);
         Assert.Equal(HttpStatusCode.NotFound, unseen.StatusCode);
     }
+
+    [Fact]
+    public async Task Breakdown_GroupsTheSameChecks_AndMarksADomainThatIsntTheFromDomain()
+    {
+        const string domain = "api-source-auth.example";
+        var begin = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+        var middle = new DateTimeOffset(2026, 12, 2, 0, 0, 0, TimeSpan.Zero);
+        var end = new DateTimeOffset(2026, 12, 3, 0, 0, 0, TimeSpan.Zero);
+        await _host.SeedDomainAsync(domain, configure: item =>
+        {
+            item.Reports.Add(Detailed("google.com", DateTimeOffset.UtcNow.AddDays(-2), begin, middle, Record(20, AuthResult.Fail, AuthResult.Fail, DispositionResult.None,
+                Spf("mail.sender.example", "MFrom"))));
+            item.Reports.Add(Detailed("yahoo.com", DateTimeOffset.UtcNow.AddDays(-1), middle, end, Record(5, AuthResult.Fail, AuthResult.Fail, DispositionResult.None,
+                Spf("mail.sender.example", "MFrom"))));
+            item.Reports.Add(Detailed("google.com", DateTimeOffset.UtcNow.AddDays(-1), middle, end, Record(3, AuthResult.Fail, AuthResult.Pass, DispositionResult.None,
+                Spf("forward.example", "MFrom"), Dkim(domain, "selector1"))));
+            item.Reports.Add(Detailed("microsoft.com", DateTimeOffset.UtcNow.AddDays(-20), begin, middle, Record(8, AuthResult.Fail, AuthResult.Fail, DispositionResult.Reject)));
+        });
+        var (_, secret) = await _host.CreateKeyAsync([Permission.DomainsView]);
+        using var client = _host.ClientFor(secret);
+
+        var breakdown = await client.GetFromJsonAsync<ApiSourceBreakdown>($"/api/v1/domains/{domain}/sources/192.0.2.50");
+        var week = await client.GetFromJsonAsync<ApiSourceBreakdown>($"/api/v1/domains/{domain}/sources/192.0.2.50?days=7");
+
+        Assert.Equal((36, 3), (breakdown!.MessageCount, breakdown.Groups.Count));
+        var busiest = breakdown.Groups[0];
+        Assert.Equal(25, busiest.MessageCount);
+        Assert.Equal(["google.com", "yahoo.com"], busiest.ReportingOrgs);
+        Assert.Equal(begin, busiest.DateRangeBeginUtc);
+        Assert.Equal(end, busiest.DateRangeEndUtc);
+        Assert.Equal(("Fail", "Fail", "None"), (busiest.Spf, busiest.Dkim, busiest.Disposition));
+        var spf = Assert.Single(busiest.AuthDetails);
+        Assert.Equal(("Spf", "mail.sender.example", "Pass", "MFrom", false), (spf.Mechanism, spf.Domain, spf.Result, spf.Scope, spf.Aligned));
+        Assert.Equal(DispositionResult.Reject.ToString(), breakdown.Groups[1].Disposition);
+        var forwarded = breakdown.Groups[2];
+        Assert.Equal(("forward.example", false), (forwarded.AuthDetails[0].Domain, forwarded.AuthDetails[0].Aligned));
+        Assert.Equal((domain, "selector1", true), (forwarded.AuthDetails[1].Domain, forwarded.AuthDetails[1].Selector, forwarded.AuthDetails[1].Aligned));
+        Assert.Equal(28, week!.MessageCount);
+        Assert.DoesNotContain(week.Groups, group => group.Disposition == nameof(DispositionResult.Reject));
+    }
+
+    [Fact]
+    public async Task Breakdown_Is404ForAnUnknownDomainOrIp_And400ForABadRange()
+    {
+        await _host.SeedDomainAsync("api-source-auth-missing.example", configure: item =>
+            item.Reports.Add(Detailed("google.com", DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(-2), DateTimeOffset.UtcNow,
+                Record(1, AuthResult.Pass, AuthResult.Pass, DispositionResult.None))));
+        var (_, secret) = await _host.CreateKeyAsync([Permission.DomainsView]);
+        using var client = _host.ClientFor(secret);
+
+        var unknownDomain = await client.GetAsync("/api/v1/domains/nowhere-at-all.example/sources/192.0.2.50");
+        var unknownIp = await client.GetAsync("/api/v1/domains/api-source-auth-missing.example/sources/192.0.2.99");
+        var otherDomainsIp = await client.GetAsync("/api/v1/domains/api-source-auth-missing.example/sources/192.0.2.77");
+        var badRange = await client.GetAsync("/api/v1/domains/api-source-auth-missing.example/sources/192.0.2.50?days=7&from=2026-01-01");
+
+        Assert.Equal(HttpStatusCode.NotFound, unknownDomain.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, unknownIp.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, otherDomainsIp.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, badRange.StatusCode);
+        Assert.Contains("\"days\"", await badRange.Content.ReadAsStringAsync());
+    }
+
+    private static Report Detailed(string org, DateTimeOffset receivedUtc, DateTimeOffset beginUtc, DateTimeOffset endUtc, ReportRecord record)
+    {
+        var report = new Report
+        {
+            ReportingOrg = org, ReportId = Guid.NewGuid().ToString(), DateRangeBeginUtc = beginUtc, DateRangeEndUtc = endUtc,
+            RawXml = "<feedback/>", ReceivedUtc = receivedUtc, AuthDetailBackfilledUtc = receivedUtc,
+        };
+        report.Records.Add(record);
+        return report;
+    }
+
+    private static ReportRecord Record(int count, AuthResult spf, AuthResult dkim, DispositionResult disposition, params ReportRecordAuthDetail[] details)
+    {
+        var record = new ReportRecord
+        {
+            SourceIp = "192.0.2.50", MessageCount = count, Disposition = disposition, SpfResult = spf, DkimResult = dkim, HeaderFrom = "api-source-auth.example",
+        };
+        record.AuthDetails.AddRange(details);
+        return record;
+    }
+
+    private static ReportRecordAuthDetail Spf(string domain, string scope) =>
+        new() { Mechanism = DmarcAuthMechanism.Spf, Domain = domain, Result = DmarcMechanismResult.Pass, Scope = scope };
+
+    private static ReportRecordAuthDetail Dkim(string domain, string selector) =>
+        new() { Mechanism = DmarcAuthMechanism.Dkim, Domain = domain, Result = DmarcMechanismResult.Pass, Selector = selector };
 }

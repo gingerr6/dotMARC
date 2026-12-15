@@ -109,6 +109,19 @@ public sealed record ApiAuditEntry(
 public sealed record ApiSourceDetail(string Ip, int Volume, int Passed, int Failed, double? PassRate, string Spf, string Dkim, string Disposition,
     string? Organization, string? Country);
 
+/// <summary>One sending IP over the range. Groups combine records whose header-From, disposition, aligned results and
+/// auth checks are the same, busiest first. MessageCount is the IP's total.</summary>
+public sealed record ApiSourceBreakdown(string Ip, int MessageCount, IReadOnlyList<ApiSourceBreakdownGroup> Groups);
+
+/// <summary>Spf and Dkim are the aligned results (Pass only when the check passed for <see cref="HeaderFrom"/>).
+/// Dates span every report in the group.</summary>
+public sealed record ApiSourceBreakdownGroup(
+    DateTimeOffset DateRangeBeginUtc, DateTimeOffset DateRangeEndUtc, IReadOnlyList<string> ReportingOrgs, int MessageCount,
+    string Disposition, string Spf, string Dkim, string HeaderFrom, IReadOnlyList<ApiSourceAuthDetail> AuthDetails);
+
+/// <summary>One SPF check or DKIM signature. Aligned is false when Domain isn't HeaderFrom (or a subdomain of it, either way).</summary>
+public sealed record ApiSourceAuthDetail(string Mechanism, string Domain, string Result, string? Selector, string? Scope, bool Aligned);
+
 public sealed record ApiOverrideReason(string Type, string? Comment);
 
 public sealed record ApiAuthDetail(string Mechanism, string Domain, string Result, string? Selector, string? Scope);
