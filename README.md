@@ -60,6 +60,7 @@ Set via environment variables (double-underscore nesting):
 | `EntraId__ClientSecret` | Dashboard app registration's client secret |
 | `ConnectionStrings__DotMarc` | PostgreSQL connection string; defaults to `Host=localhost;Database=dotmarc;Username=dotmarc;Password=dotmarc` |
 | `InitialAdmins__Emails` | Comma-separated list of email addresses granted the Admin role the very first time the app starts with no existing access grants - either a genuinely fresh install, or this app's first deploy of the permissions feature to an existing live environment. Only takes effect while the `UserAccess` table is empty; harmless to leave set afterwards. |
+| `Blocklists__DqsKey` | Optional Spamhaus Data Query Service key, the key alone. When set, ZEN is queried as `<reversed-ip>.<key>.zen.dq.spamhaus.net`. Empty uses the public mirror `zen.spamhaus.org`, which Spamhaus refuses (answers in `127.255.255.0/24`, reported as "couldn't check", never as listed) when this server's resolver is a public one. Docker Compose reads it from `SPAMHAUS_DQS_KEY`. |
 
 > **Set `InitialAdmins__Emails` before deploying this feature.** Authorization is deny-by-default:
 > with no existing access grants, the fallback policy locks out every user, including the

@@ -31,6 +31,7 @@ services:
       EntraId__ClientSecret: ${ENTRAID_CLIENT_SECRET:?Set ENTRAID_CLIENT_SECRET}
       InitialAdmins__Emails: ${INITIAL_ADMIN_EMAILS:-}
       MtaSts__HostingHostname: ${MTA_STS_HOSTING_HOSTNAME:-}
+      Blocklists__DqsKey: ${SPAMHAUS_DQS_KEY:-}
     # No ports published here - Caddy is the only thing exposed to the host in this stack, and
     # reaches this service over the compose network at app:8080.
     depends_on:

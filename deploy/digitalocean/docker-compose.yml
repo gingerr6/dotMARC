@@ -21,6 +21,7 @@ services:
       EntraId__ClientSecret: ${ENTRAID_CLIENT_SECRET:?Set ENTRAID_CLIENT_SECRET}
       InitialAdmins__Emails: ${INITIAL_ADMIN_EMAILS:?Set INITIAL_ADMIN_EMAILS}
       MtaSts__HostingHostname: ${DOTMARC_HOSTNAME:?Set DOTMARC_HOSTNAME}
+      Blocklists__DqsKey: ${SPAMHAUS_DQS_KEY:-}
     depends_on:
       postgres:
         condition: service_healthy

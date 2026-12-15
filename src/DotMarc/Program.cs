@@ -369,6 +369,7 @@ builder.Services.AddHttpClient<DotMarc.Lookalikes.ILookalikeChecker, DotMarc.Loo
     client.BaseAddress = new Uri("https://cloudflare-dns.com/");
     client.DefaultRequestHeaders.Add("Accept", "application/dns-json");
 });
+builder.Services.Configure<BlocklistOptions>(builder.Configuration.GetSection(BlocklistOptions.SectionName));
 builder.Services.AddSingleton<DotMarc.Dns.IDnsblResolver, DotMarc.Dns.SystemDnsblResolver>();
 builder.Services.AddScoped<DotMarc.Dns.IBlocklistChecker, DotMarc.Dns.BlocklistChecker>();
 builder.Services.AddHttpClient<DotMarc.Dns.IDomainExpiryChecker, DotMarc.Dns.DomainExpiryChecker>(client =>

@@ -105,6 +105,23 @@ down" picture:
 See [MTA-STS](./mta-sts.mdx) for the full setup: the one-time hosting infrastructure, the CNAME per
 domain, and what each status on the checklist means.
 
+## Spam blocklists
+
+The same checklist checks the domain's own sending addresses against Spamhaus ZEN and a few other DNS
+blocklists: single `ip4:` addresses in its SPF record, IP senders approved on Sources, and its own mail
+servers. Shared servers run by Microsoft, Google and similar providers are skipped.
+
+Spamhaus ZEN on the public mirror (`zen.spamhaus.org`) refuses queries that arrive through a large
+public or open resolver. Those answers are in `127.255.255.0/24` (for example `127.255.255.254` for a
+public resolver, `127.255.255.252` for a bad query, and `127.255.255.255` for too many queries). dotMARC
+never treats them as a listing. The row stays "Not listed" for the lists that did answer, and the
+detail says ZEN couldn't be checked.
+
+Set `Blocklists__DqsKey` to a free Spamhaus Data Query Service key and ZEN is queried as
+`<reversed-ip>.<key>.zen.dq.spamhaus.net`, which Spamhaus answers even when this server's resolver is a
+public one. Leave it empty to keep the public mirror. The setting is in
+[Getting Started](./getting-started.mdx#configure).
+
 ## Putting it all together
 
 For a typical monitored domain, fully green means:
