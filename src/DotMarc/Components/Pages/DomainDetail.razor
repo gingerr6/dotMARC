@@ -53,6 +53,7 @@
 @inject ISecretStore SecretStore
 @inject ISourceSuggestionClient SuggestionClient
 @inject IOptions<DemoOptions> DemoOptions
+@inject DotMarc.MtaSts.IMxHostsLookup MxHostsLookup
 @implements IDisposable
 
 <PageTitle>dotMARC - @DomainName</PageTitle>
@@ -967,6 +968,10 @@ else
     private List<Report> _reports = [];
     private List<TlsrptReport> _tlsrptReports = [];
     private List<SourceRow> _sources = [];
+    private readonly Dictionary<string, List<ForwardingEvidence>> _forwardingEvidence = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IReadOnlyList<string>> _envelopeMxHosts = new(StringComparer.OrdinalIgnoreCase);
+    private int _forwardingLookupGeneration;
+    private int _mxLookupQueued;
 
     private string? _sourceIpFilter;
     private int? _sourceMinVolumeFilter;
@@ -1246,9 +1251,13 @@ else
             .ToList();
         var authGroups = SourceAuthBreakdown.BySource(_domain.Reports);
         var recordsByIp = _domain.Reports.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
+        _forwardingEvidence.Clear();
+        _envelopeMxHosts.Clear();
+        _forwardingLookupGeneration++;
         foreach (var source in _sources)
         {
-            source.DetectedForwarding = ForwardingDetector.Detect(source.Volume, recordsByIp[source.SourceIp].Select(ForwardingEvidence.From));
+            _forwardingEvidence[source.SourceIp] = recordsByIp[source.SourceIp].Select(ForwardingEvidence.From).ToList();
+            ApplyForwarding(source);
             if (authGroups.TryGetValue(source.SourceIp, out var groups))
             {
                 source.AuthGroups = groups;
@@ -1310,6 +1319,8 @@ else
                 // A stored lookup counts even when it found no name. A refresh in the background keeps that answer
                 // until the new one arrives, so the spoof flag doesn't flicker off.
                 source.HostNameResolved = cachedHostName is not null;
+                // The name can show that a recipient's filter re-sent the domain's own signed mail.
+                ApplyForwarding(source);
                 if (IpHostNameService.NeedsLookup(cachedHostName, nowUtc))
                 {
                     source.IsHostNamePending = cachedHostName is null;
@@ -1343,6 +1354,7 @@ else
 
             _ = DetectMailServicesInBackgroundAsync();
             _ = DetectMailboxZonePushInBackgroundAsync();
+            QueueForwardingMxLookup();
         }
 
         // The 30 days up to yesterday: today's reports mostly arrive tomorrow, so a point for today would always dip,
@@ -1447,11 +1459,13 @@ else
         _suggestingKey = source.Identity.Key;
         try
         {
+            var ownDkimPassed = SourceSuggestionFacts.HasOwnDkimPass(_domain.Name, source.AuthDetails);
             var facts = new SourceSuggestionFacts(_domain.Name, source.SourceIp, source.HostName, source.Organization, source.Country, source.Volume,
                 source.SpfResult, source.DkimResult, source.Disposition, source.Identity.IsService ? source.Identity.Label : null,
                 source.Identity.IsForwarder, source.Identity.IsLikelySpoof, source.Identity.SpoofReason, source.Identity.ForwardingReason,
                 string.IsNullOrEmpty(source.ReasonSummary) ? null : source.ReasonSummary,
-                source.AuthDetails.Take(20).Select(detail => $"{detail.Mechanism} {detail.Domain}: {detail.Result}").ToList());
+                source.AuthDetails.Take(20).Select(detail => $"{detail.Mechanism} {detail.Domain}: {detail.Result}").ToList(),
+                ownDkimPassed, SourceSuggestionFacts.DmarcOf(source.SpfResult, source.DkimResult, ownDkimPassed));
             await using var db = await DbFactory.CreateDbContextAsync();
             var result = await SourceSuggestionService.SuggestAsync(db, SecretStore, SuggestionClient, await AuditActorAccessor.GetAsync(), _domain, facts);
             if (result.Verdict is not null)
@@ -1534,6 +1548,8 @@ else
             var cached = await IpHostNameService.EnrichAsync(DbFactory, ReverseDnsLookup, source.SourceIp, CancellationToken.None).ConfigureAwait(false);
             source.HostName = cached.HostName;
             source.HostNameResolved = true;
+            ApplyForwarding(source);
+            QueueForwardingMxLookup();
         }
         catch (Exception ex)
         {
@@ -1544,6 +1560,82 @@ else
             EnrichmentThrottle.Release();
             source.IsHostNamePending = false;
             await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    /// <summary>Recomputes whether this source's mail looks forwarded, now that its name or the envelope domains' MX
+    /// hosts may be known.</summary>
+    private void ApplyForwarding(SourceRow source)
+    {
+        if (_forwardingEvidence.TryGetValue(source.SourceIp, out var evidence))
+        {
+            source.DetectedForwarding = ForwardingDetector.Detect(source.Volume, evidence, source.HostName, _envelopeMxHosts);
+        }
+    }
+
+    /// <summary>One MX lookup pass for the envelope domains that might be a recipient's filter. Further passes wait
+    /// until this one finishes, and remembered domains aren't asked again.</summary>
+    private void QueueForwardingMxLookup()
+    {
+        if (Interlocked.Exchange(ref _mxLookupQueued, 1) == 1)
+        {
+            return;
+        }
+
+        _ = RunForwardingMxLookupAsync();
+    }
+
+    private async Task RunForwardingMxLookupAsync()
+    {
+        try
+        {
+            do
+            {
+                Interlocked.Exchange(ref _mxLookupQueued, 0);
+                var generation = _forwardingLookupGeneration;
+                var domains = _sources.SelectMany(source =>
+                    _forwardingEvidence.TryGetValue(source.SourceIp, out var evidence)
+                        ? ForwardingDetector.EnvelopeDomainsToCheck(evidence, source.HostName)
+                        : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (domains.Count == 0 || generation != _forwardingLookupGeneration)
+                {
+                    continue;
+                }
+
+                var (hosts, _) = await ForwardingMxLookup.LookupAsync(MxHostsLookup, domains, CancellationToken.None).ConfigureAwait(false);
+                if (generation != _forwardingLookupGeneration)
+                {
+                    continue;
+                }
+
+                var changed = false;
+                foreach (var (domain, mxHosts) in hosts)
+                {
+                    if (!_envelopeMxHosts.TryGetValue(domain, out var existing) || !existing.SequenceEqual(mxHosts, StringComparer.OrdinalIgnoreCase))
+                    {
+                        _envelopeMxHosts[domain] = mxHosts;
+                        changed = true;
+                    }
+                }
+
+                if (!changed)
+                {
+                    continue;
+                }
+
+                foreach (var source in _sources)
+                {
+                    ApplyForwarding(source);
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+            while (Interlocked.Exchange(ref _mxLookupQueued, 0) == 1);
+        }
+        catch (Exception exception)
+        {
+            Interlocked.Exchange(ref _mxLookupQueued, 0);
+            Logger.LogWarning(exception, "Couldn't look up MX hosts while checking forwarded mail for {Domain}.", _domain?.Name);
         }
     }
 

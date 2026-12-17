@@ -70,7 +70,10 @@ public static class EnforcementData
                 .Select(row =>
                 {
                     var cachedName = hostNames.GetValueOrDefault(row.SourceIp);
-                    var forwarding = ForwardingDetector.Detect(row.Volume, forwardingEvidence[(row.DomainId, row.SourceIp)]);
+                    // The filter's own DKIM needs the cached reverse-DNS name. Matching the envelope domain's MX hosts
+                    // is not done here: this runs for every domain at once, and those lookups happen on the Sources
+                    // tab, in the automatic review and in the unapproved-sender check, where they can be capped.
+                    var forwarding = ForwardingDetector.Detect(row.Volume, forwardingEvidence[(row.DomainId, row.SourceIp)], cachedName?.HostName);
                     var domain = domainsById[row.DomainId];
                     var spoof = SpoofHeuristic.Assess(new SpoofEvidence(row.SourceIp, row.Volume, row.Passing > 0, cachedName?.HostName,
                         cachedName is not null, domain.BlocklistStatus == BlocklistStatus.Listed && SpoofHeuristic.DetailMentionsIp(domain.BlocklistDetail, row.SourceIp), domain.Name));

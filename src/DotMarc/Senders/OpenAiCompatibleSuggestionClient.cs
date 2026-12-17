@@ -40,6 +40,9 @@ public sealed class OpenAiCompatibleSuggestionClient(HttpClient http, ILogger<Op
         "The reason is one concise sentence and nothing more. " +
         "legitimate_service means a real mail service the domain might send through. forwarder means the mail was passed on " +
         "(a forward, an alias, or a mailing list). likely_spoof means the mail was probably forged. unknown means you cannot tell. " +
+        "A passing DKIM signature from the domain itself, or from a subdomain of it (ownDkimPassed, or dkim Pass for that domain), cannot be forged, so such mail is never likely_spoof. " +
+        "When SPF fails and that signature passed, the mail is usually a forwarder or a service sending for the domain. " +
+        "An envelope domain that belongs to someone else, whose mail filter relayed the message, points to forwarder. " +
         "If you mention a domain from the auth results that is not the domain field, say what it is. " +
         "An SPF domain other than the domain field is the envelope (bounce) domain the message was sent from, not the From domain this page is about. " +
         "A DKIM domain other than the domain field is the domain that signed the message. " +

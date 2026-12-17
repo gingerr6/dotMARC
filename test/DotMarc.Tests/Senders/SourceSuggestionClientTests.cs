@@ -11,12 +11,13 @@ public sealed class SourceSuggestionClientTests
 {
     private static readonly SourceSuggestionFacts Facts = new(
         "contoso.com", "203.0.113.9", "203-0-113-9.hsd1.example.net", "Example ISP", "GB", 4, "Fail", "Fail", "none",
-        null, false, true, "Likely spoofing.", null, "Forwarded", ["spf bounce.example.net: pass"]);
+        null, false, true, "Likely spoofing.", null, "Forwarded", ["spf bounce.example.net: pass"], false, "Fail");
 
     private static readonly string[] AllowedFactNames =
     [
         "Domain", "Ip", "HostName", "Organization", "Country", "Volume", "Spf", "Dkim", "Disposition", "RecognisedAs",
         "KnownForwarder", "LikelySpoof", "SpoofReason", "ForwardingReason", "PolicyOverrides", "AuthResults",
+        "OwnDkimPassed", "Dmarc",
     ];
 
     [Fact]
@@ -72,6 +73,8 @@ public sealed class SourceSuggestionClientTests
         Assert.Contains("one concise sentence", systemMessage);
         Assert.Contains("envelope (bounce) domain", systemMessage);
         Assert.Contains("domain that signed", systemMessage);
+        Assert.Contains("never likely_spoof", systemMessage);
+        Assert.Contains("cannot be forged", systemMessage);
         Assert.NotNull(userMessage);
         Assert.Contains("contoso.com", userMessage);
         Assert.Contains("203.0.113.9", userMessage);

@@ -11,7 +11,8 @@ public interface ISenderReviewClient
 }
 
 /// <summary>One sender's aggregate facts for the AI step: the same kind of thing the Sources tab shows, and the same
-/// kind Suggest sends. No message content, no report XML, no other domains' data.</summary>
+/// kind Suggest sends. No message content, no report XML, no other domains' data. DkimAlignedPercent is the share of
+/// mail whose DKIM passed aligned with the domain: the domain's own signature, which cannot be forged.</summary>
 public sealed record SenderReviewFacts(
     string Domain,
     string Sender,
@@ -83,6 +84,9 @@ public static class SenderReviewAi
         "legitimate_service means a server or email service that sends this domain's own mail and was set up for it. " +
         "forwarder means the domain's own mail being passed on by someone else's server: an auto-forward, an alias, or a mailing list. " +
         "Forwarded mail usually fails SPF, may keep a passing DKIM signature, and comes from mailbox providers, mailing list services or forwarding services. " +
+        "A passing DKIM signature from the domain itself, or from a subdomain of it, cannot be forged, so such mail is never likely_spoof. " +
+        "When SPF fails and that signature passed, the mail is usually a forwarder or a service sending for the domain. " +
+        "An envelope domain that belongs to someone else, whose mail filter relayed the message, points to forwarder. " +
         "likely_spoof means mail that was probably forged. unknown means you cannot tell. " +
         "Use high confidence only when the facts clearly show it; when in doubt, say medium or low, or unknown. " +
         "Never call a sender legitimate_service when little of its mail passes DMARC for the domain. " +
