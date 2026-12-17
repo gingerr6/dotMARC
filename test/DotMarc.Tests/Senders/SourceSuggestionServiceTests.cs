@@ -35,7 +35,7 @@ public sealed class SourceSuggestionServiceTests : IAsyncLifetime
         new(new DbContextOptionsBuilder<DotMarcDbContext>().UseNpgsql(_connectionString).Options);
 
     private static readonly SourceSuggestionFacts Facts = new(
-        "contoso.com", "203.0.113.9", null, null, null, 2, "Fail", "Fail", "none", null, false, true, "Likely spoofing.", null, null, ["spf bounce.example.net: pass"], false, "Fail");
+        "contoso.com", "203.0.113.9", null, null, null, 2, "Fail", "Fail", "none", null, false, true, "Likely spoofing.", null, null, ["spf bounce.example.net: pass"], false, "Fail", false, null);
 
     private static async Task AllowAsync(DotMarcDbContext context, AuditActor actor, bool portal = false)
     {

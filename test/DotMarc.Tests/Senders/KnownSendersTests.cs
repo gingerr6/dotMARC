@@ -11,6 +11,8 @@ public sealed class KnownSendersTests
     [InlineData("me-in-f20.1e100.net", "google")]
     [InlineData("a8-31.smtp-out.amazonses.com", "amazonses")]
     [InlineData("mail181.atl121.mcsv.net", "mailchimp")]
+    [InlineData("mail1.wpengine.com", "wpengine")]
+    [InlineData("goldenrod.ash.relay.mailchannels.net", "mailchannels")]
     [InlineData("o1.ptr1234.sendgrid.net", "sendgrid")]
     [InlineData("mx0a-00123.pphosted.com", "proofpoint")]
     public void Recognise_KnowsAServiceByItsHostName(string hostName, string expectedKey)

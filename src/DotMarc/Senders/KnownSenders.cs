@@ -41,6 +41,14 @@ public static class KnownSenders
         new("zoho", "Zoho Mail", ["zoho.com", "zoho.eu", "zohomail.com"], []),
         new("constantcontact", "Constant Contact", ["constantcontact.com", "confirmedcc.com"], ["Constant Contact"]),
         new("campaignmonitor", "Campaign Monitor", ["createsend.com", "cmail1.com", "cmail2.com", "cmail19.com", "cmail20.com"], []),
+        // WordPress hosting mail. A site's own forms are handed to MailChannels and pass SPF as mail1.wpengine.com
+        // (or another wpengine.com envelope) without a DKIM signature of the customer's domain. Hosting customers'
+        // other servers are not WP Engine's, so the company name is not a keyword. Checked 2026-12-17.
+        new("wpengine", "WP Engine", ["wpengine.com"], []),
+        // MailChannels relays that WordPress mail (and other hosts'). PTR names look like
+        // goldenrod.ash.relay.mailchannels.net. The company only does mail, so the owner name is safe to use
+        // when the reverse DNS name is missing. Checked 2026-12-17.
+        new("mailchannels", "MailChannels", ["mailchannels.net"], ["MailChannels"]),
 
         // Forwarding and mailing-list services. A hostname match beats a range, and a longer suffix beats a shorter
         // one, which is why Google's unverified-forwarding pool can sit here, after the shorter 1e100.net suffix.

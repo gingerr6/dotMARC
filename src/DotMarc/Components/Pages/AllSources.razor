@@ -16,7 +16,9 @@
 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
     Every server and service that sent mail as @(_filterLabel ?? "your domains") in the last 30 days, busiest first. Recognised services
     (Microsoft 365, Google, Mailchimp and so on) are grouped together. A likely spoof is a small unrecognised source that failed
-    both checks and looks like a home connection or has no name. Open a domain to approve its senders.
+    both checks and looks like a home connection or has no name. Own sender, not set up is a real service sending the domain's
+    mail that passed SPF for its own envelope domain but didn't sign with the domain's DKIM; it still needs a person.
+    Open a domain to approve its senders.
 </MudText>
 
 @if (_rows is null)
@@ -43,7 +45,13 @@ else
             <MudTd>
                 <div class="d-flex align-center flex-wrap" style="gap:4px">
                     <span>@(context.IsService ? (MarkupString)$"<b>{System.Net.WebUtility.HtmlEncode(context.Label)}</b>" : (MarkupString)System.Net.WebUtility.HtmlEncode(context.Label))</span>
-                    @if (context.IsLikelySpoof)
+                    @if (context.IsMisconfigured)
+                    {
+                        <MudTooltip Text="@(context.MisconfiguredReason ?? "The domain's own sender that isn't set up for DMARC.")" Arrow="true">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">Own sender, not set up</MudChip>
+                        </MudTooltip>
+                    }
+                    else if (context.IsLikelySpoof)
                     {
                         <MudTooltip Text="@(context.SpoofReason ?? "Likely spoofing.")" Arrow="true">
                             <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Warning">Likely spoof</MudChip>
@@ -89,7 +97,7 @@ else
     private bool _hasLoaded;
     private int _loadVersion;
 
-    private sealed record SourceRow(string Label, string Detail, bool IsService, bool IsLikelySpoof, string? SpoofReason, int Volume, double PassRate, Dictionary<string, int> Domains);
+    private sealed record SourceRow(string Label, string Detail, bool IsService, bool IsMisconfigured, string? MisconfiguredReason, bool IsLikelySpoof, string? SpoofReason, int Volume, double PassRate, Dictionary<string, int> Domains);
 
     // The Group and Tag come from the address. Opening Sources for another Group stays on this page, so
     // OnInitialized does not run again; without this the previous Group's senders stay on screen.
@@ -149,6 +157,25 @@ else
             })
             .ToListAsync();
 
+        var failing = await records
+            .Where(record => record.SpfResult != AuthResult.Pass && record.DkimResult != AuthResult.Pass)
+            .AsSplitQuery()
+            .Select(record => new
+            {
+                record.SourceIp,
+                record.MessageCount,
+                record.HeaderFrom,
+                record.SpfResult,
+                record.DkimResult,
+                Spf = record.AuthDetails.Where(detail => detail.Mechanism == DmarcAuthMechanism.Spf).Select(detail => new { detail.Domain, detail.Result, detail.Scope }).ToList(),
+                Dkim = record.AuthDetails.Where(detail => detail.Mechanism == DmarcAuthMechanism.Dkim).Select(detail => new { detail.Domain, detail.Result }).ToList(),
+            })
+            .ToListAsync();
+        var misconfiguredByIp = failing.GroupBy(row => row.SourceIp).ToDictionary(group => group.Key, group => (IReadOnlyList<MisconfiguredEvidence>)group.Select(row =>
+            new MisconfiguredEvidence(row.MessageCount, row.HeaderFrom, row.SpfResult, row.DkimResult,
+                row.Spf.Select(detail => new SpfAuthResult(detail.Domain, detail.Result, detail.Scope)).ToList(),
+                row.Dkim.Select(detail => (detail.Domain, detail.Result)).ToList())).ToList(), StringComparer.Ordinal);
+
         var ips = perIpAndDomain.Select(row => row.SourceIp).Distinct().ToList();
         var hostNames = await IpHostNameService.GetCachedAsync(db, ips, CancellationToken.None);
         var owners = await IpInfoService.GetCachedAsync(db, ips, CancellationToken.None);
@@ -164,8 +191,9 @@ else
                 var hostName = cachedName?.HostName;
                 var owner = owners.GetValueOrDefault(ipGroup.Key)?.Organization ?? IpRangeMatcher.FindContaining(ranges, ipGroup.Key)?.Organization;
                 var spoof = SpoofHeuristic.Assess(new SpoofEvidence(ipGroup.Key, volume, passing > 0, hostName, cachedName is not null, false));
+                var misconfigured = MisconfiguredSenderDetector.Detect(volume, hostName, misconfiguredByIp.GetValueOrDefault(ipGroup.Key) ?? []);
                 return (Ip: ipGroup.Key, HostName: hostName, Owner: owner, Volume: volume, Passing: passing,
-                    Identity: SenderIdentity.For(ipGroup.Key, hostName, owner, spoof: spoof),
+                    Identity: SenderIdentity.For(ipGroup.Key, hostName, owner, spoof: spoof, misconfiguredSender: misconfigured),
                     Domains: ipGroup.GroupBy(row => row.Domain).ToDictionary(domain => domain.Key, domain => domain.Sum(row => row.Volume)));
             })
             .GroupBy(item => item.Identity.Key)
@@ -188,7 +216,10 @@ else
                 }
 
                 var likely = group.All(item => item.Identity.IsLikelySpoof);
-                return new SourceRow(label, detail, first.Identity.IsService, likely, likely ? first.Identity.SpoofReason : null, volume,
+                var misconfiguredSender = group.Any(item => item.Identity.IsMisconfiguredOwnSender);
+                return new SourceRow(label, detail, first.Identity.IsService, misconfiguredSender,
+                    misconfiguredSender ? group.Select(item => item.Identity.MisconfiguredReason).FirstOrDefault(reason => reason is not null) : null,
+                    likely, likely ? first.Identity.SpoofReason : null, volume,
                     volume == 0 ? 0 : (double)group.Sum(item => item.Passing) / volume, domains);
             })
             .OrderByDescending(row => row.Volume)

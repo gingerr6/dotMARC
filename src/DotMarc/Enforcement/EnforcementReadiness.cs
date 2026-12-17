@@ -36,7 +36,8 @@ public sealed record EnforcementAssessment(
 /// <summary>Decides whether a domain can move to its next DMARC policy without its own mail being junked or bounced: two
 /// weeks of reports, every sender with real volume reviewed (approved, or marked not ours), and approved senders passing
 /// DMARC. Mail from senders marked not ours is expected to fail, and doesn't count against it. Known forwarders, and
-/// sources the spoof heuristic has set aside, don't need a review first. A decision someone saved still counts: an
+/// sources the spoof heuristic has set aside, don't need a review first. A source flagged as the domain's own sender
+/// that isn't set up for DMARC does: it stays with the unreviewed senders. A decision someone saved still counts: an
 /// approved sender that fails DMARC holds the domain back even if the heuristic would have called it spoofing.</summary>
 public static class EnforcementReadiness
 {

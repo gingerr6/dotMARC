@@ -36,13 +36,18 @@ public sealed class OpenAiCompatibleSuggestionClient(HttpClient http, ILogger<Op
         "You are given only that domain, the IP, reverse DNS name, network owner, country, message count, SPF and DKIM results, " +
         "disposition, and any classification the app already made. You are not given message content. " +
         "Reply with JSON only, no markdown, in this shape: " +
-        "{\"verdict\":\"legitimate_service\"|\"forwarder\"|\"likely_spoof\"|\"unknown\",\"reason\":\"one sentence\"}. " +
+        "{\"verdict\":\"legitimate_service\"|\"forwarder\"|\"likely_spoof\"|\"misconfigured_sender\"|\"unknown\",\"reason\":\"one sentence\"}. " +
         "The reason is one concise sentence and nothing more. " +
         "legitimate_service means a real mail service the domain might send through. forwarder means the mail was passed on " +
-        "(a forward, an alias, or a mailing list). likely_spoof means the mail was probably forged. unknown means you cannot tell. " +
+        "(a forward, an alias, or a mailing list). likely_spoof means the mail was probably forged. " +
+        "misconfigured_sender means the domain's own service that isn't set up for DMARC. unknown means you cannot tell. " +
         "A passing DKIM signature from the domain itself, or from a subdomain of it (ownDkimPassed, or dkim Pass for that domain), cannot be forged, so such mail is never likely_spoof. " +
-        "When SPF fails and that signature passed, the mail is usually a forwarder or a service sending for the domain. " +
-        "An envelope domain that belongs to someone else, whose mail filter relayed the message, points to forwarder. " +
+        "A forwarder requires the domain's own DKIM signature to be present, either passing or broken on the way. " +
+        "With no domain DKIM signature at all, and SPF passing for a third-party platform's envelope domain, it is misconfigured_sender, not a forwarder. " +
+        "It is likely_spoof only when nothing suggests a real platform. " +
+        "When SPF fails and the domain's own signature passed, the mail is usually a forwarder or a service sending for the domain. " +
+        "An envelope domain that belongs to someone else, whose mail filter relayed the message, points to forwarder only when that signature is present. " +
+        "misconfiguredSender and misconfiguredReason are the app's own reading of a service that passed SPF for its envelope without the domain's DKIM. " +
         "If you mention a domain from the auth results that is not the domain field, say what it is. " +
         "An SPF domain other than the domain field is the envelope (bounce) domain the message was sent from, not the From domain this page is about. " +
         "A DKIM domain other than the domain field is the domain that signed the message. " +
@@ -192,6 +197,7 @@ public sealed class OpenAiCompatibleSuggestionClient(HttpClient http, ILogger<Op
         "legitimate_service" or "legitimate service" => SourceSuggestionVerdict.LegitimateService,
         "forwarder" => SourceSuggestionVerdict.Forwarder,
         "likely_spoof" or "likely spoof" => SourceSuggestionVerdict.LikelySpoof,
+        "misconfigured_sender" or "misconfigured sender" => SourceSuggestionVerdict.MisconfiguredSender,
         "unknown" => SourceSuggestionVerdict.Unknown,
         _ => null,
     };
