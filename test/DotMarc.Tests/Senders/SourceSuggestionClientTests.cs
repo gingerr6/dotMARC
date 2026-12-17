@@ -11,13 +11,13 @@ public sealed class SourceSuggestionClientTests
 {
     private static readonly SourceSuggestionFacts Facts = new(
         "contoso.com", "203.0.113.9", "203-0-113-9.hsd1.example.net", "Example ISP", "GB", 4, "Fail", "Fail", "none",
-        null, false, true, "Likely spoofing.", null, "Forwarded", ["spf bounce.example.net: pass"], false, "Fail");
+        null, false, true, "Likely spoofing.", null, "Forwarded", ["spf bounce.example.net: pass"], false, "Fail", false, null);
 
     private static readonly string[] AllowedFactNames =
     [
         "Domain", "Ip", "HostName", "Organization", "Country", "Volume", "Spf", "Dkim", "Disposition", "RecognisedAs",
         "KnownForwarder", "LikelySpoof", "SpoofReason", "ForwardingReason", "PolicyOverrides", "AuthResults",
-        "OwnDkimPassed", "Dmarc",
+        "OwnDkimPassed", "Dmarc", "MisconfiguredSender", "MisconfiguredReason",
     ];
 
     [Fact]
@@ -71,6 +71,8 @@ public sealed class SourceSuggestionClientTests
         Assert.Equal("Bearer secret-key", authorization);
         Assert.Equal(OpenAiCompatibleSuggestionClient.Instructions, systemMessage);
         Assert.Contains("one concise sentence", systemMessage);
+        Assert.Contains("misconfigured_sender", systemMessage);
+        Assert.Contains("no domain DKIM signature at all", systemMessage);
         Assert.Contains("envelope (bounce) domain", systemMessage);
         Assert.Contains("domain that signed", systemMessage);
         Assert.Contains("never likely_spoof", systemMessage);
@@ -119,6 +121,15 @@ public sealed class SourceSuggestionClientTests
     [Fact]
     public void Parse_RejectsAVerdictItDoesNotKnow() =>
         Assert.NotNull(OpenAiCompatibleSuggestionClient.Parse("{\"verdict\":\"burn it down\",\"reason\":\"no\"}").Error);
+
+    [Fact]
+    public void Parse_ReadsMisconfiguredSender()
+    {
+        var result = OpenAiCompatibleSuggestionClient.Parse("{\"verdict\":\"misconfigured_sender\",\"reason\":\"WP Engine passed SPF and there was no domain DKIM.\"}");
+
+        Assert.Equal(SourceSuggestionVerdict.MisconfiguredSender, result.Verdict);
+        Assert.Equal("Own sender, not set up", SourceSuggestionText.Label(result.Verdict!.Value));
+    }
 
     [Fact]
     public void Parse_KeepsASentenceLongerThanTheOld240CharacterCap()

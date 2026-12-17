@@ -737,7 +737,7 @@ else
                 <HeaderContent>
                     <tr>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.HostName ?? s.SourceIp)"><Hint Text="The server that sent mail as this domain: its name where it has one, otherwise its IP address, then who the address is registered to and its country. Recognised services such as Microsoft 365 are named.">Source</Hint></MudTableSortLabel></MudTh>
-                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => ApprovalLabel(s))"><Hint Text="Approved: the domain's own mail. Not ours: spoofing. Forwarder: the domain's own mail passed on by a forward, alias or mailing list, nothing to do. 'auto' means the daily automatic sender review decided it, not a person; the tooltip says why. Likely spoof: a small unrecognised source that failed both checks and looks like a home connection or has no name. Spoofing noise: any other unrecognised source of 50 messages or fewer with nothing passing SPF or DKIM for the domain. Neither counts as waiting for review. Unreviewed: nobody has looked yet. A decision you save replaces the others.">Approval</Hint></MudTableSortLabel></MudTh>
+                        <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => ApprovalLabel(s))"><Hint Text="Approved: the domain's own mail. Not ours: spoofing. Forwarder: the domain's own mail passed on by a forward, alias or mailing list, nothing to do. 'auto' means the daily automatic sender review decided it, not a person; the tooltip says why. Likely spoof: a small unrecognised source that failed both checks and looks like a home connection or has no name. Spoofing noise: any other unrecognised source of 50 messages or fewer with nothing passing SPF or DKIM for the domain. Neither counts as waiting for review. Own sender, not set up: a real service sending this domain's mail that passed SPF for its own envelope domain but didn't sign with the domain's DKIM. It still needs a person. Unreviewed: nobody has looked yet. A decision you save replaces the others.">Approval</Hint></MudTableSortLabel></MudTh>
                         <MudTh Style="text-align:right"><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.Volume)"><Hint Text="Messages from this source in the last 30 days, as receivers reported them.">Volume</Hint></MudTableSortLabel></MudTh>
                         <MudTh><Hint Text="Messages a day from this source over the last 7 days.">7d trend</Hint></MudTh>
                         <MudTh><MudTableSortLabel SortBy="new Func<SourceRow, object>(s => s.FirstSeenUtc ?? DateTimeOffset.MinValue)"><Hint Text="When this source first appeared in a report for this domain.">First seen</Hint></MudTableSortLabel></MudTh>
@@ -756,6 +756,7 @@ else
                                 <MudSelectItem T="string" Value="@("Not ours")">Not ours</MudSelectItem>
                                 <MudSelectItem T="string" Value="@UnreviewedFilter">Unreviewed</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.ForwarderLabel">Forwarder</MudSelectItem>
+                                <MudSelectItem T="string" Value="@SourceReview.MisconfiguredLabel">Own sender, not set up</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.LikelySpoofLabel">Likely spoof</MudSelectItem>
                                 <MudSelectItem T="string" Value="@SourceReview.SpoofingNoiseLabel">Spoofing noise</MudSelectItem>
                                 <MudSelectItem T="string" Value="@AutomaticFilter">Decided automatically</MudSelectItem>
@@ -836,7 +837,7 @@ else
                         <div class="d-flex align-center text-nowrap" style="gap:2px;">
                             <MudTooltip Text="@ApprovalTooltip(context)" Arrow="true">
                                 <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined"
-                                         Color="@(status switch { SenderApprovalStatus.Approved => Color.Success, SenderApprovalStatus.NotOurs => Color.Error, SenderApprovalStatus.Forwarder => Color.Info, _ => identity.IsForwarder ? Color.Info : identity.IsLikelySpoof ? Color.Warning : Color.Default })">@ApprovalLabel(context)</MudChip>
+                                         Color="@(status switch { SenderApprovalStatus.Approved => Color.Success, SenderApprovalStatus.NotOurs => Color.Error, SenderApprovalStatus.Forwarder => Color.Info, _ => identity.IsMisconfiguredOwnSender || identity.IsLikelySpoof ? Color.Warning : identity.IsForwarder ? Color.Info : Color.Default })">@ApprovalLabel(context)</MudChip>
                             </MudTooltip>
                             @if (SourceSuggestionSettings.ShowSuggest(_aiConfigured, _maySuggest))
                             {
@@ -969,6 +970,7 @@ else
     private List<TlsrptReport> _tlsrptReports = [];
     private List<SourceRow> _sources = [];
     private readonly Dictionary<string, List<ForwardingEvidence>> _forwardingEvidence = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<MisconfiguredEvidence>> _misconfiguredEvidence = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IReadOnlyList<string>> _envelopeMxHosts = new(StringComparer.OrdinalIgnoreCase);
     private int _forwardingLookupGeneration;
     private int _mxLookupQueued;
@@ -1111,9 +1113,22 @@ else
         {
             return false;
         }
-        if (_sourceApprovalFilter == AutomaticFilter
-                ? !(_senderApprovals.TryGetValue(source.Identity.Key, out var decision) && decision.IsAutomatic)
-                : _sourceApprovalFilter is not null && SourceReview.Label(source.Identity, ApprovalStatus(source)) != _sourceApprovalFilter)
+        if (_sourceApprovalFilter == AutomaticFilter)
+        {
+            if (!(_senderApprovals.TryGetValue(source.Identity.Key, out var decision) && decision.IsAutomatic))
+            {
+                return false;
+            }
+        }
+        else if (_sourceApprovalFilter == UnreviewedFilter)
+        {
+            // Own sender, not set up has its own label and still needs a person, so it belongs in this filter.
+            if (!SourceReview.CountsAsUnreviewed(source.Identity, ApprovalStatus(source)))
+            {
+                return false;
+            }
+        }
+        else if (_sourceApprovalFilter is not null && SourceReview.Label(source.Identity, ApprovalStatus(source)) != _sourceApprovalFilter)
         {
             return false;
         }
@@ -1252,11 +1267,14 @@ else
         var authGroups = SourceAuthBreakdown.BySource(_domain.Reports);
         var recordsByIp = _domain.Reports.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
         _forwardingEvidence.Clear();
+        _misconfiguredEvidence.Clear();
         _envelopeMxHosts.Clear();
         _forwardingLookupGeneration++;
         foreach (var source in _sources)
         {
-            _forwardingEvidence[source.SourceIp] = recordsByIp[source.SourceIp].Select(ForwardingEvidence.From).ToList();
+            var records = recordsByIp[source.SourceIp].ToList();
+            _forwardingEvidence[source.SourceIp] = records.Select(ForwardingEvidence.From).ToList();
+            _misconfiguredEvidence[source.SourceIp] = records.Select(MisconfiguredEvidence.From).ToList();
             ApplyForwarding(source);
             if (authGroups.TryGetValue(source.SourceIp, out var groups))
             {
@@ -1438,6 +1456,8 @@ else
             ? approval.IsAutomatic
                 ? $"{SenderApprovalService.Describe(approval.Status)} automatically on {DotMarc.Reporting.UkTime.Date(approval.DecidedUtc)}: {approval.Reason} Change or clear it from the menu if that's wrong. {scope}"
                 : $"{SenderApprovalService.Describe(approval.Status)} by {approval.DecidedBy} on {DotMarc.Reporting.UkTime.Date(approval.DecidedUtc)}. {scope}"
+            : identity.MisconfiguredReason is { } misconfigured
+                ? $"{misconfigured} {scope}"
             : identity.SpoofReason is { } spoof
                 ? $"{spoof} {scope}"
             : identity.ForwardingReason is { } detected
@@ -1465,7 +1485,8 @@ else
                 source.Identity.IsForwarder, source.Identity.IsLikelySpoof, source.Identity.SpoofReason, source.Identity.ForwardingReason,
                 string.IsNullOrEmpty(source.ReasonSummary) ? null : source.ReasonSummary,
                 source.AuthDetails.Take(20).Select(detail => $"{detail.Mechanism} {detail.Domain}: {detail.Result}").ToList(),
-                ownDkimPassed, SourceSuggestionFacts.DmarcOf(source.SpfResult, source.DkimResult, ownDkimPassed));
+                ownDkimPassed, SourceSuggestionFacts.DmarcOf(source.SpfResult, source.DkimResult, ownDkimPassed),
+                source.Identity.IsMisconfiguredOwnSender, source.Identity.MisconfiguredReason);
             await using var db = await DbFactory.CreateDbContextAsync();
             var result = await SourceSuggestionService.SuggestAsync(db, SecretStore, SuggestionClient, await AuditActorAccessor.GetAsync(), _domain, facts);
             if (result.Verdict is not null)
@@ -1570,6 +1591,11 @@ else
         if (_forwardingEvidence.TryGetValue(source.SourceIp, out var evidence))
         {
             source.DetectedForwarding = ForwardingDetector.Detect(source.Volume, evidence, source.HostName, _envelopeMxHosts);
+        }
+
+        if (_misconfiguredEvidence.TryGetValue(source.SourceIp, out var misconfigured))
+        {
+            source.DetectedMisconfigured = MisconfiguredSenderDetector.Detect(source.Volume, source.HostName, misconfigured);
         }
     }
 
@@ -2603,10 +2629,13 @@ else
         // Recomputed as the host name and owner arrive, so a source joins its service once it's recognised.
         public SenderIdentity Identity => SenderIdentity.For(SourceIp, HostName, Organization, DetectedForwarding,
             SpoofHeuristic.Assess(new SpoofEvidence(SourceIp, Volume, SpfResult == nameof(AuthResult.Pass) || DkimResult == nameof(AuthResult.Pass),
-                HostName, HostNameResolved, ListedOnBlocklist, DomainName)));
+                HostName, HostNameResolved, ListedOnBlocklist, DomainName)), DetectedMisconfigured);
 
         /// <summary>Why this IP's mail looks forwarded (see ForwardingDetector), or null.</summary>
         public string? DetectedForwarding { get; set; }
+
+        /// <summary>Why this IP looks like the domain's own sender that isn't set up for DMARC, or null.</summary>
+        public string? DetectedMisconfigured { get; set; }
 
         // A source whose earliest-ever report (across all history, not just this 30-day window)
         // is itself within the last week is brand new to this domain - the single highest-signal

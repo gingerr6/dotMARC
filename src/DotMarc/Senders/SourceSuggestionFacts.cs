@@ -10,6 +10,8 @@ public enum SourceSuggestionVerdict
     LegitimateService,
     Forwarder,
     LikelySpoof,
+    /// <summary>The domain's own service, passing SPF for its envelope, with no DKIM signature of the domain.</summary>
+    MisconfiguredSender,
     Unknown,
 }
 
@@ -20,6 +22,7 @@ public static class SourceSuggestionText
         SourceSuggestionVerdict.LegitimateService => "Legitimate service",
         SourceSuggestionVerdict.Forwarder => "Forwarder",
         SourceSuggestionVerdict.LikelySpoof => "Likely spoof",
+        SourceSuggestionVerdict.MisconfiguredSender => "Own sender, not set up",
         _ => "Unknown",
     };
 }
@@ -56,7 +59,9 @@ public sealed record SourceSuggestionFacts(
     string? PolicyOverrides,
     IReadOnlyList<string> AuthResults,
     bool OwnDkimPassed,
-    string Dmarc)
+    string Dmarc,
+    bool MisconfiguredSender,
+    string? MisconfiguredReason)
 {
     /// <summary>True when a DKIM signature of <paramref name="domain"/>, or of a subdomain of it, passed. That
     /// signature can only be made by whoever holds the domain's key.</summary>

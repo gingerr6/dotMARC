@@ -16,6 +16,7 @@ public sealed class SenderReviewAiTests
     [Theory]
     [InlineData("""{"verdict":"forwarder","confidence":"high","reason":"Mailing list."}""", SourceSuggestionVerdict.Forwarder, SenderReviewConfidence.High)]
     [InlineData("```json\n{\"verdict\":\"legitimate_service\",\"confidence\":\"medium\",\"reason\":\"x\"}\n```", SourceSuggestionVerdict.LegitimateService, SenderReviewConfidence.Medium)]
+    [InlineData("""{"verdict":"misconfigured_sender","confidence":"high","reason":"WP Engine, no domain DKIM."}""", SourceSuggestionVerdict.MisconfiguredSender, SenderReviewConfidence.High)]
     [InlineData("""{"verdict":"likely_spoof","reason":"No confidence given."}""", SourceSuggestionVerdict.LikelySpoof, SenderReviewConfidence.Low)]
     [InlineData("""{"verdict":"unknown","confidence":"certain","reason":"Odd confidence."}""", SourceSuggestionVerdict.Unknown, SenderReviewConfidence.Low)]
     public void Parse_ReadsTheVerdictAndConfidence_AndTreatsAnythingElseAsLow(string content, SourceSuggestionVerdict verdict, SenderReviewConfidence confidence)
@@ -50,6 +51,21 @@ public sealed class SenderReviewAiTests
     public void HighConfidenceForwarder_IsMarkedAForwarder() =>
         Assert.Equal(SenderReviewOutcome.Forwarder, SenderReviewAi.Decide(Candidate(dmarcPass: 10), Answer(SourceSuggestionVerdict.Forwarder, SenderReviewConfidence.High)).Outcome);
 
+    [Fact]
+    public void MisconfiguredSender_IsLeftForAPerson_EvenWhenTheAiIsSure()
+    {
+        var byVerdict = SenderReviewAi.Decide(Candidate(dmarcPass: 100), Answer(SourceSuggestionVerdict.MisconfiguredSender, SenderReviewConfidence.High));
+        var flagged = SenderIdentity.For("23.83.222.74", "smtp.custom-host.example", null, misconfiguredSender: "Not set up.");
+        var byDetector = SenderReviewAi.Decide(Candidate(dmarcPass: 0, flagged), Answer(SourceSuggestionVerdict.Forwarder, SenderReviewConfidence.High));
+
+        Assert.Null(byVerdict.Outcome);
+        Assert.Null(byDetector.Outcome);
+        Assert.Contains("left for a person", byVerdict.Reason);
+        Assert.Contains("left for a person", byDetector.Reason);
+        Assert.Contains("misconfigured_sender", SenderReviewAi.Instructions);
+        Assert.Contains("own DKIM signature to be present", SenderReviewAi.Instructions);
+    }
+
     [Theory]
     [InlineData(SourceSuggestionVerdict.LegitimateService, SenderReviewConfidence.Medium)]
     [InlineData(SourceSuggestionVerdict.Forwarder, SenderReviewConfidence.Low)]
@@ -71,7 +87,7 @@ public sealed class SenderReviewAiTests
     [Fact]
     public void Facts_CarryOnlyAggregateFields()
     {
-        string[] allowed = ["Domain", "Sender", "RecognisedService", "Messages", "DkimAlignedPercent", "SpfAlignedPercent", "DmarcPassPercent", "Servers", "AuthResults", "ReceiverOverrides"];
+        string[] allowed = ["Domain", "Sender", "RecognisedService", "Messages", "DkimAlignedPercent", "SpfAlignedPercent", "DmarcPassPercent", "Servers", "AuthResults", "ReceiverOverrides", "MisconfiguredSender", "MisconfiguredReason"];
 
         Assert.Equal(allowed.Order(), typeof(SenderReviewFacts).GetProperties().Select(property => property.Name).Order());
         Assert.Equal(["Ip", "HostName", "Owner", "Country", "Messages"], typeof(SenderReviewServer).GetProperties().Select(property => property.Name));
@@ -108,9 +124,9 @@ public sealed class SenderReviewAiTests
         Assert.DoesNotContain("secret-key", user);
     }
 
-    private static SenderCandidate Candidate(int dmarcPass)
+    private static SenderCandidate Candidate(int dmarcPass, SenderIdentity? identity = null)
     {
-        var identity = SenderIdentity.For("198.51.100.7", "mail.lists.example", "Example Lists");
+        identity ??= SenderIdentity.For("198.51.100.7", "mail.lists.example", "Example Lists");
         var source = new SourceAggregate("198.51.100.7", 100, AuthResult.Fail, AuthResult.Pass, DispositionResult.None, [],
             [new AuthDetailSummary(DmarcAuthMechanism.Dkim, "contoso.com", DmarcMechanismResult.Pass)], null);
         return new SenderCandidate(identity, 100, dmarcPass, 0, dmarcPass, [source],

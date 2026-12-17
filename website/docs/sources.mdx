@@ -48,6 +48,16 @@ same problem: its servers look like ordinary Google Workspace, so they stay a se
 
 You can still approve a forwarder, or mark it not ours. That decision replaces the automatic one.
 
+A forwarder has the domain's own DKIM signature on the message, either still passing or broken because something changed the message on the way. Mail with no signature of the domain at all is not treated as forwarding.
+
+## Own sender, not set up
+
+Some mail really is the domain's, from a service the domain uses, but that service was never set up for DMARC. The usual shape is a website host: Farmington's WordPress site on WP Engine sends through MailChannels, SPF passes for `mail1.wpengine.com`, and there is no DKIM signature of `farmington.co.uk` at all. dotMARC marks that **Own sender, not set up**.
+
+It is deliberately narrow. A passing SPF result for some other domain is not enough, because anyone can pass SPF for a domain they control. The envelope domain has to be a known mail or hosting platform (WP Engine and MailChannels are in the list), or it has to share its registrable domain with the sending server's name and that server has to be a known service. A helo pass is the server's name, not the envelope, so it doesn't count. At least half the source's mail has to look like this.
+
+This is not set aside. It stays in the unreviewed count, in the review queue, and it holds a domain back from the next DMARC policy the same way any other unreviewed sender does. The thing to do is to make the service sign as the domain, or send through the domain's own mail, rather than to approve the IP. A saved **Approved**, **Forwarder** or **Not ours** still replaces the label.
+
 ## Likely spoof
 
 Some sources are noise: one or a few messages, from an address that isn't a known sender, with both
@@ -99,8 +109,12 @@ Asking anyway, without a connected provider, is refused.
 **Suggest** sends that one source's aggregate details: the domain the page is about, the IP, reverse
 DNS name, owner, country, counts, SPF and DKIM results, and the classification dotMARC already made.
 It does not send message content. The reply is a verdict (legitimate service, forwarder, likely spoof,
-or unknown) and one short sentence. The sentence is shown in full on the row and wraps onto further
-lines rather than being cut off. If an SPF or DKIM result names a domain other than the one on the
+own sender not set up, or unknown) and one short sentence. A forwarder verdict requires the domain's
+own DKIM signature. With no signature of the domain, and SPF passing for a platform's own envelope
+domain, the verdict is own sender not set up, not a forwarder, and not a likely spoof unless nothing
+suggests a real platform. The suggestion still doesn't change the decision. Automatic sender review
+won't approve that mail or mark it as a forwarder either; it leaves it for a person. The sentence is
+shown in full on the row and wraps onto further lines rather than being cut off. If an SPF or DKIM result names a domain other than the one on the
 page, the sentence says what that domain is: an SPF domain is the envelope (bounce) domain the message
 was sent from, and a DKIM domain is the one that signed the message. It does not change Approved or
 Not ours. The request is recorded in the [audit log](./audit-log.mdx). If the provider is slow, refuses

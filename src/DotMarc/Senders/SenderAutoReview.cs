@@ -37,11 +37,13 @@ public static class SenderCandidateBuilder
             var (organization, country) = owners.TryGetValue(source.SourceIp, out var info)
                 ? (info.Organization, info.Country)
                 : IpRangeMatcher.FindContaining(ranges, source.SourceIp) is { } range ? (range.Organization, range.Country) : (null, null);
-            var forwarding = ForwardingDetector.Detect(source.Volume, recordsByIp[source.SourceIp].Select(ForwardingEvidence.From), cachedName?.HostName, envelopeMxHosts);
+            var evidence = recordsByIp[source.SourceIp].ToList();
+            var forwarding = ForwardingDetector.Detect(source.Volume, evidence.Select(ForwardingEvidence.From), cachedName?.HostName, envelopeMxHosts);
+            var misconfigured = MisconfiguredSenderDetector.Detect(source.Volume, cachedName?.HostName, evidence.Select(MisconfiguredEvidence.From));
             var listed = domain.BlocklistStatus == BlocklistStatus.Listed && SpoofHeuristic.DetailMentionsIp(domain.BlocklistDetail, source.SourceIp);
             var spoof = SpoofHeuristic.Assess(new SpoofEvidence(source.SourceIp, source.Volume,
                 source.SpfResult == AuthResult.Pass || source.DkimResult == AuthResult.Pass, cachedName?.HostName, cachedName is not null, listed, domain.Name));
-            var identity = SenderIdentity.For(source.SourceIp, cachedName?.HostName, organization, forwarding, spoof);
+            var identity = SenderIdentity.For(source.SourceIp, cachedName?.HostName, organization, forwarding, spoof, misconfigured);
             perSource.Add((identity, source, cachedName?.HostName, organization, country));
         }
 
@@ -83,6 +85,12 @@ public static class SenderReviewRules
     public static SenderReviewDecision Decide(SenderCandidate candidate, string domainName)
     {
         var identity = candidate.Identity;
+        if (identity.IsMisconfiguredOwnSender)
+        {
+            return new(null, identity.MisconfiguredReason
+                ?? "Looks like the domain's own sender that isn't set up for DMARC, so it's left for a person.");
+        }
+
         var dkimShare = Percent(candidate.DkimAlignedShare);
         if (identity.IsService && candidate.Volume > 0 && candidate.DkimAlignedShare >= DkimShareNeeded)
         {

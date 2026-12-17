@@ -23,7 +23,9 @@ public sealed record SenderReviewFacts(
     int DmarcPassPercent,
     IReadOnlyList<SenderReviewServer> Servers,
     IReadOnlyList<string> AuthResults,
-    IReadOnlyList<string> ReceiverOverrides)
+    IReadOnlyList<string> ReceiverOverrides,
+    bool MisconfiguredSender,
+    string? MisconfiguredReason)
 {
     internal const int MaxServers = 5;
     internal const int MaxAuthResults = 20;
@@ -45,7 +47,9 @@ public sealed record SenderReviewFacts(
         candidate.Sources.SelectMany(source => source.AuthDetails)
             .Select(detail => $"{detail.Mechanism.ToString().ToLowerInvariant()} {detail.Domain}: {detail.Result.ToString().ToLowerInvariant()}")
             .Distinct().Take(MaxAuthResults).ToList(),
-        candidate.Sources.SelectMany(source => source.OverrideReasonTypes).Select(type => type.ToString()).Distinct().ToList());
+        candidate.Sources.SelectMany(source => source.OverrideReasonTypes).Select(type => type.ToString()).Distinct().ToList(),
+        candidate.Identity.IsMisconfiguredOwnSender,
+        candidate.Identity.MisconfiguredReason);
 
     private static int Percent(int part, int whole) => whole == 0 ? 0 : (int)Math.Round(100.0 * part / whole);
 }
@@ -80,13 +84,17 @@ public static class SenderReviewAi
         "its busiest servers (IP, reverse DNS name, network owner, country), the raw SPF and DKIM results, and any reasons receivers gave for overriding the policy. " +
         "You are not given message content. " +
         "Reply with JSON only, no markdown, in this shape: " +
-        "{\"verdict\":\"legitimate_service\"|\"forwarder\"|\"likely_spoof\"|\"unknown\",\"confidence\":\"high\"|\"medium\"|\"low\",\"reason\":\"one sentence\"}. " +
+        "{\"verdict\":\"legitimate_service\"|\"forwarder\"|\"likely_spoof\"|\"misconfigured_sender\"|\"unknown\",\"confidence\":\"high\"|\"medium\"|\"low\",\"reason\":\"one sentence\"}. " +
         "legitimate_service means a server or email service that sends this domain's own mail and was set up for it. " +
         "forwarder means the domain's own mail being passed on by someone else's server: an auto-forward, an alias, or a mailing list. " +
         "Forwarded mail usually fails SPF, may keep a passing DKIM signature, and comes from mailbox providers, mailing list services or forwarding services. " +
+        "A forwarder requires the domain's own DKIM signature to be present, either passing or broken on the way. " +
+        "With no domain DKIM signature at all, and SPF passing for a third-party platform's envelope domain, it is misconfigured_sender: the domain's own service that isn't set up, not a forwarder. " +
+        "It is likely_spoof only when nothing suggests a real platform. " +
         "A passing DKIM signature from the domain itself, or from a subdomain of it, cannot be forged, so such mail is never likely_spoof. " +
         "When SPF fails and that signature passed, the mail is usually a forwarder or a service sending for the domain. " +
-        "An envelope domain that belongs to someone else, whose mail filter relayed the message, points to forwarder. " +
+        "An envelope domain that belongs to someone else, whose mail filter relayed the message, points to forwarder only when that signature is present. " +
+        "misconfiguredSender and misconfiguredReason are the app's own reading of that missing setup. " +
         "likely_spoof means mail that was probably forged. unknown means you cannot tell. " +
         "Use high confidence only when the facts clearly show it; when in doubt, say medium or low, or unknown. " +
         "Never call a sender legitimate_service when little of its mail passes DMARC for the domain. " +
@@ -94,8 +102,10 @@ public static class SenderReviewAi
         "The reason is one concise sentence that a technician can check.";
 
     /// <summary>What the reviewer does with the AI's answer. Only a high-confidence answer decides anything: a
-    /// legitimate service whose mail passes DMARC is approved, a forwarder is marked as one. Everything else, including
-    /// any spoof verdict, is left for a person.</summary>
+    /// legitimate service whose mail passes DMARC is approved, a forwarder is marked as one. A misconfigured sender,
+    /// and any answer about a source the detector already flagged as the domain's own sender that isn't set up, is
+    /// left for a person: it is not approved and not marked as a forwarder. Everything else, including any spoof
+    /// verdict, is left for a person too.</summary>
     public static SenderReviewDecision Decide(SenderCandidate candidate, SenderReviewAiResult result)
     {
         if (result.Error is { } error)
@@ -107,6 +117,11 @@ public static class SenderReviewAi
         if (result.Confidence != SenderReviewConfidence.High)
         {
             return new(null, said);
+        }
+
+        if (candidate.Identity.IsMisconfiguredOwnSender || result.Verdict == SourceSuggestionVerdict.MisconfiguredSender)
+        {
+            return new(null, $"{said} It's left for a person: this looks like the domain's own sender that isn't set up for DMARC, so it isn't approved or marked as a forwarder.");
         }
 
         return result.Verdict switch
@@ -124,6 +139,7 @@ public static class SenderReviewAi
         SourceSuggestionVerdict.LegitimateService => "legitimate service",
         SourceSuggestionVerdict.Forwarder => "forwarder",
         SourceSuggestionVerdict.LikelySpoof => "likely spoof",
+        SourceSuggestionVerdict.MisconfiguredSender => "own sender, not set up",
         _ => "unknown",
     };
 
@@ -154,6 +170,7 @@ public static class SenderReviewAi
             "legitimate_service" or "legitimate service" => SourceSuggestionVerdict.LegitimateService,
             "forwarder" => SourceSuggestionVerdict.Forwarder,
             "likely_spoof" or "likely spoof" => SourceSuggestionVerdict.LikelySpoof,
+            "misconfigured_sender" or "misconfigured sender" => SourceSuggestionVerdict.MisconfiguredSender,
             "unknown" => SourceSuggestionVerdict.Unknown,
             _ => (SourceSuggestionVerdict?)null,
         };

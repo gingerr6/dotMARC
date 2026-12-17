@@ -123,6 +123,19 @@ public sealed class EnforcementReadinessTests
     }
 
     [Fact]
+    public void Assess_WaitsOnAMisconfiguredOwnSender_UntilSomeoneDecides()
+    {
+        var misconfigured = new SenderIdentity("mailchannels", "MailChannels", true) { IsMisconfiguredOwnSender = true };
+
+        var waiting = Assess(Domain(), [new(Microsoft, 1000, 995), new(misconfigured, 80, 0)], new() { [Microsoft.Key] = SenderApprovalStatus.Approved });
+        Assert.Equal("1 sender not reviewed", Assert.Single(waiting.Blockers).Title);
+
+        var decided = Assess(Domain(), [new(Microsoft, 1000, 995), new(misconfigured, 80, 0)],
+            new() { [Microsoft.Key] = SenderApprovalStatus.Approved, [misconfigured.Key] = SenderApprovalStatus.NotOurs });
+        Assert.True(decided.Ready);
+    }
+
+    [Fact]
     public void Assess_DoesNotWaitOnALikelySpoof_ButASavedApprovalStillCounts()
     {
         var spoof = new SenderIdentity("ip:203.0.113.9", "203.0.113.9", false, IsLikelySpoof: true);
