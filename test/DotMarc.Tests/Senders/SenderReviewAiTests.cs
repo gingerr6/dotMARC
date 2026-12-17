@@ -100,6 +100,8 @@ public sealed class SenderReviewAiTests
 
         Assert.Equal((SourceSuggestionVerdict.Forwarder, SenderReviewConfidence.High), (result.Verdict!.Value, result.Confidence!.Value));
         Assert.Equal(SenderReviewAi.Instructions, system);
+        Assert.Contains("never likely_spoof", system);
+        Assert.Contains("cannot be forged", system);
         Assert.Contains("\"domain\":\"contoso.com\"", user);
         Assert.Contains("\"dmarcPassPercent\":40", user);
         Assert.Contains("mail.lists.example", user);

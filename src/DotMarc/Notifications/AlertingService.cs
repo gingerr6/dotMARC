@@ -2,6 +2,7 @@ using System.Globalization;
 using DotMarc.Audit;
 using DotMarc.Data;
 using DotMarc.IpEnrichment;
+using DotMarc.MtaSts;
 using DotMarc.Reporting;
 using DotMarc.Senders;
 using Microsoft.EntityFrameworkCore;
@@ -32,15 +33,17 @@ public sealed class AlertingService : IAlertingService
     private readonly IPsaTicketService _psaTicketService;
     private readonly ILogger<AlertingService> _logger;
     private readonly IReverseDnsLookup? _reverseDnsLookup;
+    private readonly IMxHostsLookup? _mxHostsLookup;
 
     public AlertingService(IDbContextFactory<DotMarcDbContext> dbFactory, IAlertWebhookClient alertWebhookClient, IPsaTicketService psaTicketService, ILogger<AlertingService> logger,
-        IReverseDnsLookup? reverseDnsLookup = null)
+        IReverseDnsLookup? reverseDnsLookup = null, IMxHostsLookup? mxHostsLookup = null)
     {
         _dbFactory = dbFactory;
         _alertWebhookClient = alertWebhookClient;
         _psaTicketService = psaTicketService;
         _logger = logger;
         _reverseDnsLookup = reverseDnsLookup;
+        _mxHostsLookup = mxHostsLookup;
     }
 
     /// <summary>How recent mail must be to count for UnapprovedSender, so approving a sender, or a sender going quiet,
@@ -49,6 +52,9 @@ public sealed class AlertingService : IAlertingService
 
     /// <summary>Reverse DNS lookups one cycle may make to recognise senders; later cycles pick up the rest.</summary>
     private const int MaxSenderLookupsPerCycle = 50;
+
+    /// <summary>MX lookups one cycle may make while recognising a recipient's filter. Remembered answers don't count.</summary>
+    private const int MaxForwardingMxLookupsPerCycle = 16;
 
     public async Task CheckPinnedDomainsAsync(CancellationToken cancellationToken = default)
     {
@@ -222,6 +228,7 @@ public sealed class AlertingService : IAlertingService
         var windowStartUtc = DateTimeOffset.UtcNow - UnapprovedSenderWindow;
 
         var lookupsLeft = MaxSenderLookupsPerCycle;
+        var mxLookupsLeft = MaxForwardingMxLookupsPerCycle;
         foreach (var domain in domains)
         {
             var decisions = approvalsByDomain[domain.Id].ToDictionary(approval => approval.SenderKey, approval => approval.Status);
@@ -256,8 +263,22 @@ public sealed class AlertingService : IAlertingService
 
                 owners.TryGetValue(ip, out var owner);
                 // Mail forwarded on with the domain's signature intact passes DMARC from someone else's server; that's
-                // the domain's own mail, not a new sender.
-                var forwarding = ForwardingDetector.Detect(recordsByIp[ip].Sum(record => record.MessageCount), recordsByIp[ip].Select(ForwardingEvidence.From));
+                // the domain's own mail, not a new sender. A recipient's filter that rewrote the envelope is the same
+                // when its own signature or its MX hosts match this server.
+                var evidence = recordsByIp[ip].Select(ForwardingEvidence.From).ToList();
+                IReadOnlyDictionary<string, IReadOnlyList<string>>? envelopeMx = null;
+                if (_mxHostsLookup is not null && hostName is not null)
+                {
+                    var envelopeDomains = ForwardingDetector.EnvelopeDomainsToCheck(evidence, hostName);
+                    if (envelopeDomains.Count > 0)
+                    {
+                        var lookedUp = await ForwardingMxLookup.LookupAsync(_mxHostsLookup, envelopeDomains, cancellationToken, mxLookupsLeft).ConfigureAwait(false);
+                        envelopeMx = lookedUp.Hosts;
+                        mxLookupsLeft -= lookedUp.LookupsMade;
+                    }
+                }
+
+                var forwarding = ForwardingDetector.Detect(recordsByIp[ip].Sum(record => record.MessageCount), evidence, hostName, envelopeMx);
                 var identity = SenderIdentity.For(ip, hostName, owner?.Organization, forwarding);
                 var decided = decisions.TryGetValue(identity.Key, out var status);
                 // A sender decided to be a forwarder is passing on the domain's own mail, the same as a detected one.

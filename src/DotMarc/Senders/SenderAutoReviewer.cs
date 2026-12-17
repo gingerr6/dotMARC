@@ -1,6 +1,7 @@
 using DotMarc.Data;
 using DotMarc.Demo;
 using DotMarc.IpEnrichment;
+using DotMarc.MtaSts;
 using DotMarc.Notifications;
 using DotMarc.Reporting;
 using Microsoft.EntityFrameworkCore;
@@ -24,7 +25,8 @@ public sealed class SenderAutoReviewer(
     ISenderReviewClient? reviewClient = null,
     ISecretStore? secretStore = null,
     IAlertingService? alerting = null,
-    IOptions<DemoOptions>? demoOptions = null)
+    IOptions<DemoOptions>? demoOptions = null,
+    IMxHostsLookup? mxHostsLookup = null)
 {
     /// <summary>How long the AI's answer about a sender is reused instead of asking again.</summary>
     internal static readonly TimeSpan AiAnswerKeptFor = TimeSpan.FromDays(7);
@@ -35,6 +37,12 @@ public sealed class SenderAutoReviewer(
     /// <summary>Fresh reverse-DNS lookups per run, for senders whose name isn't known yet. Names already looked up come
     /// from the cache; the rest are picked up on a later run.</summary>
     internal const int MaxReverseDnsLookupsPerRun = 200;
+
+    /// <summary>Fresh MX lookups per run, for envelope domains that might be a recipient's filter. Remembered answers
+    /// don't count; domains past the cap are picked up on a later run.</summary>
+    internal const int MaxMxLookupsPerRun = 40;
+
+    private int _mxLookupsLeft;
 
     /// <summary>Runs kept for the review page. Older ones are removed at the end of each run.</summary>
     internal const int RunsKept = 60;
@@ -86,6 +94,7 @@ public sealed class SenderAutoReviewer(
             var domainIds = await context.Domains.AsNoTracking().Where(domain => domain.IsMonitored).OrderBy(domain => domain.Name)
                 .Select(domain => domain.Id).ToListAsync(cancellationToken).ConfigureAwait(false);
             var lookupsLeft = MaxReverseDnsLookupsPerRun;
+            _mxLookupsLeft = MaxMxLookupsPerRun;
             foreach (var domainId in domainIds)
             {
                 lookupsLeft = await ReviewDomainAsync(run, domainId, ranges, lookupsLeft, ai, cancellationToken).ConfigureAwait(false);
@@ -153,8 +162,9 @@ public sealed class SenderAutoReviewer(
         }
 
         var owners = await IpInfoService.GetCachedAsync(context, ips, cancellationToken).ConfigureAwait(false);
+        var envelopeMx = await LookupEnvelopeMxAsync(domain, hostNames, cancellationToken).ConfigureAwait(false);
         var decisions = await SenderApprovalService.GetAsync(context, domain.Id, cancellationToken).ConfigureAwait(false);
-        foreach (var candidate in SenderCandidateBuilder.Build(domain, domain.Reports, hostNames, owners, ranges))
+        foreach (var candidate in SenderCandidateBuilder.Build(domain, domain.Reports, hostNames, owners, ranges, envelopeMx))
         {
             if (decisions.ContainsKey(candidate.Identity.Key))
             {
@@ -208,6 +218,32 @@ public sealed class SenderAutoReviewer(
         }
 
         return lookupsLeft;
+    }
+
+    /// <summary>MX hosts for envelope domains that already have the domain's own DKIM and a non-aligned SPF result,
+    /// so a recipient's filter can be recognised. Nothing is looked up when that evidence isn't there.</summary>
+    private async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>?> LookupEnvelopeMxAsync(Domain domain,
+        IReadOnlyDictionary<string, IpHostName> hostNames, CancellationToken cancellationToken)
+    {
+        if (mxHostsLookup is null)
+        {
+            return null;
+        }
+
+        var recordsByIp = domain.Reports.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
+        var domains = recordsByIp.SelectMany(group =>
+        {
+            hostNames.TryGetValue(group.Key, out var cached);
+            return ForwardingDetector.EnvelopeDomainsToCheck(group.Select(ForwardingEvidence.From), cached?.HostName);
+        }).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (domains.Count == 0)
+        {
+            return null;
+        }
+
+        var (hosts, lookupsMade) = await ForwardingMxLookup.LookupAsync(mxHostsLookup, domains, cancellationToken, _mxLookupsLeft).ConfigureAwait(false);
+        _mxLookupsLeft -= lookupsMade;
+        return hosts;
     }
 
     private static SenderReviewItem Item(Domain domain, SenderCandidate candidate, SenderReviewOutcome outcome, string decidedBy, string reason,

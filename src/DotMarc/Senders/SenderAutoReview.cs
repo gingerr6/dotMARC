@@ -26,7 +26,8 @@ public sealed record SenderCandidate(
 public static class SenderCandidateBuilder
 {
     public static List<SenderCandidate> Build(Domain domain, IReadOnlyList<Report> reportsInWindow,
-        IReadOnlyDictionary<string, IpHostName> hostNames, IReadOnlyDictionary<string, IpInfo> owners, IReadOnlyList<IpRange> ranges)
+        IReadOnlyDictionary<string, IpHostName> hostNames, IReadOnlyDictionary<string, IpInfo> owners, IReadOnlyList<IpRange> ranges,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? envelopeMxHosts = null)
     {
         var recordsByIp = reportsInWindow.SelectMany(report => report.Records).ToLookup(record => record.SourceIp);
         var perSource = new List<(SenderIdentity Identity, SourceAggregate Source, string? HostName, string? Organization, string? Country)>();
@@ -36,7 +37,7 @@ public static class SenderCandidateBuilder
             var (organization, country) = owners.TryGetValue(source.SourceIp, out var info)
                 ? (info.Organization, info.Country)
                 : IpRangeMatcher.FindContaining(ranges, source.SourceIp) is { } range ? (range.Organization, range.Country) : (null, null);
-            var forwarding = ForwardingDetector.Detect(source.Volume, recordsByIp[source.SourceIp].Select(ForwardingEvidence.From));
+            var forwarding = ForwardingDetector.Detect(source.Volume, recordsByIp[source.SourceIp].Select(ForwardingEvidence.From), cachedName?.HostName, envelopeMxHosts);
             var listed = domain.BlocklistStatus == BlocklistStatus.Listed && SpoofHeuristic.DetailMentionsIp(domain.BlocklistDetail, source.SourceIp);
             var spoof = SpoofHeuristic.Assess(new SpoofEvidence(source.SourceIp, source.Volume,
                 source.SpfResult == AuthResult.Pass || source.DkimResult == AuthResult.Pass, cachedName?.HostName, cachedName is not null, listed, domain.Name));

@@ -1,6 +1,6 @@
 # dotMARC – Handover
 
-_Last updated: Sunday 15 November 2026 (London time)_
+_Last updated: Thursday 17 December 2026 (London time)_
 
 ## 1. What it is
 - **dotMARC** is a self-hosted .NET (Blazor/MudBlazor) app that analyses DMARC aggregate reports. Upstream: [homotechsual/dotMARC](https://github.com/homotechsual/dotMARC).
@@ -39,6 +39,8 @@ _Last updated: Sunday 15 November 2026 (London time)_
   - it sent 50 messages or fewer;
   - it has no reverse DNS name, or the name looks like a home or dynamic connection.
 - A saved decision (**Approved**, **Forwarder** or **Not ours**) always overrides the automatic classification. **Forwarder** was added as a decision in December 2026; before that, forwarders were only recognised from the built-in list.
+- **Detected forwarders** (`ForwardingDetector`) are unrecognised IPs whose mail still carries the domain's own DKIM. Counted when most of the source's mail is one of: the receiver said it was forwarded; the signature was broken in transit; the signature survived and the envelope is still the domain's; or the signature survived, the envelope was rewritten to someone else, and there is extra evidence it was a recipient's filter. That last case is SiteGround-style: BCDR mailed someone at acl-it.co.uk, the filter at `delivery.antispam.mailspamprotection.com` rewrote the envelope and either signed again as `antispam.mailspamprotection.com` (same organisation as the server's name) or is the envelope domain's own MX. A plain ESP with the domain's DKIM and its own bounce domain, and neither of those, is not called a forwarder. The MX check uses the existing DNS-over-HTTPS MX lookup, remembers answers, and only runs for the few records that already have aligned DKIM and a non-aligned envelope. The Sources tab, the automatic review and the unapproved-sender alert do it. Enforcement readiness uses the cached server name (so the re-signed case counts) and does not look up MX, because that page assesses every domain at once.
+- **Suggest** is also told `ownDkimPassed` (the domain's own DKIM passed) and `dmarc` (pass when aligned SPF or aligned DKIM passed). A passing signature from the domain itself is never "likely spoof": it cannot be forged. With SPF failing, that mail is a forwarder or a service, and a third-party envelope whose filter relayed it points to forwarder. The automatic review's prompt says the same.
 
 ### Automatic sender review
 - Once a day after 03:00 UK time (and with **Run now** on Manage → **Sender review**, `/senders/review`), dotMARC goes through every monitored domain's Unreviewed senders.
@@ -55,7 +57,7 @@ _Last updated: Sunday 15 November 2026 (London time)_
 - An admin sets up an OpenAI-compatible provider at `/ai/settings` (under Manage, then AI suggestions). The API key is stored encrypted.
 - For Claude, the endpoint is `https://api.anthropic.com/v1/` and the model is something like `claude-haiku-4-5` or `claude-sonnet-4-5`.
 - Each request goes to `{endpoint}/chat/completions` with temperature 0.
-- Only facts about the source are sent: IP, hostname, owner, country, volume, SPF, DKIM, disposition, current classification, auth results, and the domain being viewed. No email content is sent.
+- Only facts about the source are sent: IP, hostname, owner, country, volume, SPF, DKIM, disposition, current classification, auth results, and the domain being viewed, plus two fields derived from those (`ownDkimPassed` and `dmarc`). No email content is sent.
 - The answer is one of four verdicts (legitimate service, forwarder, likely spoof, unknown) plus a reason.
 - The verdict is **not saved** and **never** changes a source's decision. Every request is written to the audit log.
 - Since #48, every signed-in app user can use it. **API keys and client portal users can't.**
